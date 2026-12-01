@@ -23,7 +23,8 @@
 # trailing carriage return; pin keeps each line's own ending and a last
 # line with no newline. A line in the map it can't parse it passes
 # through, and it never judges whether a value is valid: that is
-# bin/check's digest map rule. It prints nothing and exits 1, naming its
+# bin/check's digest map rule, which also fails an entry bash reads from
+# a line this tool doesn't list (#274). It prints nothing and exits 1, naming its
 # input, when the map's opening line or its closing ")" is missing; 2 on
 # a bad usage or with no lib/katana.sh.
 
@@ -33,8 +34,12 @@ case "$*" in
     *) usage ;;
 esac
 
+# Carriage returns stripped, as bin/check sources it, so a CRLF checkout
+# on the Windows mount still reads.
+katana="$(dirname "$(readlink -f "$0")")/../lib/katana.sh"
+[ -f "$katana" ] || exit 2
 # shellcheck source=lib/katana.sh
-. "$(dirname "$(readlink -f "$0")")/../lib/katana.sh" || exit 2
+. <(tr -d '\r' < "$katana") || exit 2
 
 mode="$1" authors_only=""
 [ "$*" = "list --authors" ] && authors_only=yes

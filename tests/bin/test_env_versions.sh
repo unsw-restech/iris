@@ -31,6 +31,7 @@ make_tree() {
     site_tree "$tree" seg:microct-lab:active
     mkdir -p "$tree/lib" "$tree/envs/microct/1"
     katana_copy "$tree/lib/katana.sh"
+    cp bin/digest-map "$tree/bin/digest-map"
     cp envs/build-kind.sh "$tree/envs/build-kind.sh"
     digest_map "$tree/lib/katana.sh" --tools microct/1 microct/1=unpublished || exit 1
     lab_table "$tree/lib/katana.sh" microct-lab=microct/1 || exit 1
@@ -116,6 +117,17 @@ expect fail "$scratch/author-upper" "$name"
 make_tree org-in-full
 edit org-in-full lib/katana.sh "s|\[microct/1\]=unpublished|[microct/1]=ghcr.io/unsw-restech/iris-env@$digest|"
 expect fail "$scratch/org-in-full" "$name"
+# A map line bash reads but bin/digest-map can't, so pre-push's author
+# check and the review batch's pin would pass it by (#274): padded, or with
+# a trailing comment.
+make_tree author-padded
+add_version author-padded microct/2 "ghcr.io/an-author/iris-env@$digest" 'numpy==2.3.0' 'xarray==2025.6.1'
+edit author-padded lib/katana.sh 's|^    \[microct/2\]|  [microct/2]|'
+expect fail "$scratch/author-padded" "$name"
+make_tree author-comment
+add_version author-comment microct/2 "ghcr.io/an-author/iris-env@$digest" 'numpy==2.3.0' 'xarray==2025.6.1'
+edit author-comment lib/katana.sh 's|^\(    \[microct/2\]=.*\)$|\1  # mine|'
+expect fail "$scratch/author-comment" "$name"
 
 # Versions are <env>/<n> counting from 1, each with its recipe in envs/.
 make_tree bad-name
