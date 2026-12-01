@@ -60,8 +60,8 @@ grep -qx "    \[ct/3\]=ghcr.io/unsw-restech/iris-env@sha256:$h" "$tree/out/katan
 [ "$(stat -c %a "$tree/out/katana.sh")" = "$(stat -c %a "$tree/lib/katana.sh")" ] || echo "katana_copy: didn't keep lib/katana.sh's mode"
 
 # Only the digest map is rewritten, so a line shaped like one in the lab
-# table is kept, and so is a last line with no newline, as bin/libcopy's
-# without_authors keeps them.
+# table is kept, and so is a last line with no newline, as bin/digest-map
+# pin keeps them.
 lab_table "$tree/lib/katana.sh" "ct-lab=ghcr.io/alice-lab/iris-env@sha256:$h" || exit 1
 printf '%s' '# the last line' >> "$tree/lib/katana.sh"
 (cd "$tree" && katana_copy out/tail.sh) || echo "katana_copy: failed on a last line with no newline"
