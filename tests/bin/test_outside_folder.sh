@@ -30,11 +30,11 @@ card() {
 # lab table [ct-lab]=ct/1 and [mri-lab]=mr/2 and the digest map's ct/1 and
 # mr/2; the ct and mr recipes; a CONTRIBUTING.md whose tier table has seg
 # Run and verified, citing its job, and bone and knee Planned; and
-# bin/outside-folder. Then a branch, pr, checked out.
+# bin/outside-folder with bin/digest-map, which reads it the map. Then a branch, pr, checked out.
 make_repo() {
     local r="$scratch/$1"
     mkdir -p "$r/bin" "$r/lib" "$r/workflows/seg/src" "$r/workflows/mri" "$r/envs/ct/1" "$r/envs/mr/2"
-    cp bin/outside-folder "$r/bin/"
+    cp bin/outside-folder bin/digest-map "$r/bin/"
     katana_copy "$r/lib/katana.sh"
     lab_table "$r/lib/katana.sh" ct-lab=ct/1 mri-lab=mr/2 || exit 1
     digest_map "$r/lib/katana.sh" "ct/1=sha256:$(printf 'a%.0s' {1..64})" "mr/2=sha256:$(printf 'b%.0s' {1..64})" || exit 1
