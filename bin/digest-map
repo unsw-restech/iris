@@ -1,0 +1,66 @@
+#!/bin/bash
+# The one reader of the digest map's text form (#265): lib/katana.sh's
+# IRIS_ENV_DIGESTS as written, from its "declare -gA IRIS_ENV_DIGESTS=("
+# line to its ")" line, one "    [<env>/<n>]=<value>" line per entry. A
+# script that needs only the current map sources lib/katana.sh instead.
+# It reads standard input only, a katana.sh, lib/katana.sh or a library
+# copy, so a caller that needs a commit's map pipes in that commit's file
+# (git show <commit>:lib/katana.sh | bin/digest-map list).
+#
+#   bin/digest-map list [--authors]   one "<env>/<n><TAB><value>" line per
+#                                     entry, in the map's order; with
+#                                     --authors only those naming a
+#                                     workflow author's container
+#   bin/digest-map pin                its input with each map line naming an
+#                                     author's container written as its
+#                                     digest alone, as main pins it, and
+#                                     every other byte as it was
+#
+# An author's container is what lib/katana.sh's iris_is_author_env says
+# is one: its pattern stays there, on the job side, and this tool, which
+# no library copy carries (ADR-0009), sources it. list ignores a line's
+# trailing carriage return; pin keeps each line's own ending and a last
+# line with no newline. A line in the map it can't parse it passes
+# through, and it never judges whether a value is valid: that is
+# bin/check's digest map rule. It prints nothing and exits 1, naming its
+# input, when the map's opening line or its closing ")" is missing; 2 on
+# a bad usage or with no lib/katana.sh.
+
+usage() { echo "usage: bin/digest-map list [--authors] | bin/digest-map pin  (reads standard input)" >&2; exit 2; }
+case "$*" in
+    list | "list --authors" | pin) ;;
+    *) usage ;;
+esac
+
+# shellcheck source=lib/katana.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/katana.sh" || exit 2
+
+open='declare -gA IRIS_ENV_DIGESTS=('
+entry='^    \[([^]]+)\]=([^[:space:]]+)$'
+out="" state=before nl=$'\n'
+# The last line with no newline is read too, nl then empty.
+while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
+    cr="" bare="$line"
+    [[ "$bare" == *$'\r' ]] && { cr=$'\r'; bare="${bare%$'\r'}"; }
+    if [ "$state" = before ] && [ "$bare" = "$open" ]; then
+        state=in
+    elif [ "$state" = in ] && [ "$bare" = ")" ]; then
+        state=after
+    elif [ "$state" = in ] && [[ "$bare" =~ $entry ]]; then
+        # Kept before iris_is_author_env, whose own =~ resets them.
+        version="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+        if iris_is_author_env "$value"; then
+            [ "$1" = pin ] && line="    [$version]=${value#*@}$cr"
+            [ "$1" = list ] && out+="$version"$'\t'"$value"$'\n'
+        elif [ "$*" = list ]; then
+            out+="$version"$'\t'"$value"$'\n'
+        fi
+    fi
+    [ "$1" != pin ] || out+="$line$nl"
+done
+
+case "$state" in
+    before) echo "digest-map: standard input has no digest map, no \"$open\" line" >&2; exit 1 ;;
+    in) echo "digest-map: standard input's digest map has no closing ) line" >&2; exit 1 ;;
+esac
+printf '%s' "$out"
