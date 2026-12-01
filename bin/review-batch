@@ -31,8 +31,12 @@ pulls into bin/envrun's cache each author's container lib/katana.sh then
 names, by the author's ref, rewrites each author's container line in
 lib/katana.sh, and in each workflow's library copy of it,
 workflows/<slug>/lib/katana.sh, to its digest alone, commits that, and runs
-bin/check there. The copies are rewritten in place, not copied again,
-which would bring in every lib/ change since the copy was tested;
+bin/check there. bin/digest-map, the one reader of the map's text form
+(#265), reads each map and pins it, and lib/katana.sh's
+iris_is_author_env judges a single container, such as --copy's, so the
+batch keeps no copy of either pattern. The copies are rewritten in
+place, not copied again, which would bring in every lib/ change since
+the copy was tested;
 bin/libcopy --check passes that one difference (#256). A copy naming an
 author's container whose digest lib/katana.sh doesn't then pin is refused,
 as a failed merge is, since main's copy would pin a container IRIS's
@@ -92,11 +96,6 @@ USAGE = ("usage: bin/review-batch [--apply <pr>:<sha>... | "
          "--copy <env>/<n> ghcr.io/<login>/iris-env@sha256:<hex>]")
 PR_FIELDS = "number,title,url,author,headRefOid,baseRefName,labels,body,mergeable"
 VERSION = re.compile(r"^[a-z0-9-]+/[1-9][0-9]*$")
-# A digest map line, as lib/katana.sh writes it and bin/check holds it.
-MAP_LINE = re.compile(r"^    \[([a-z0-9-]+/[1-9][0-9]*)\]=(\S+)$")
-# A copy of lib/katana.sh's IRIS_AUTHOR_ENV, an author's container, which
-# bin/check compares with it.
-AUTHOR = re.compile(r"^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/iris-env@sha256:[0-9a-f]{64}$")
 PAIR = re.compile(r"^([1-9][0-9]*):([0-9a-f]{7,40})$")
 
 
@@ -130,11 +129,44 @@ def registry():
     return sh_constant("lib/katana.sh", "IRIS_ENV_REGISTRY")
 
 
-def author_digest(value):
-    """The digest of an author's container, or None if value isn't one."""
-    if not AUTHOR.match(value) or value.startswith(registry() + "@"):
-        return None
-    return value.split("@", 1)[1]
+def is_author(value):
+    """Whether value is an author's container, as lib/katana.sh's
+    iris_is_author_env, which holds the pattern, says."""
+    return subprocess.run(["bash", "-c", '. "$1" > /dev/null && iris_is_author_env "$2"', "bash",
+                           os.path.join(ROOT, "lib", "katana.sh"), value]).returncode == 0
+
+
+def digest_of(container):
+    """An author's container's digest, as main pins it."""
+    return container.split("@", 1)[1]
+
+
+def digest_map(args, text, what, fail=None):
+    """bin/digest-map <args> run on text, a katana.sh's bytes, its output's
+    bytes; fail, or die, names what when it can't read the map."""
+    p = subprocess.run([os.path.join(ROOT, "bin", "digest-map")] + args, input=text,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        sys.stderr.write(p.stderr.decode(errors="replace"))
+        (fail or die)("bin/digest-map couldn't read the digest map in %s (above)" % what)
+    return p.stdout
+
+
+def map_entries(text, what, authors=False, fail=None):
+    """The digest map's entries in text, a katana.sh's bytes, in its order,
+    as (version, value) pairs: only authors' containers with authors."""
+    out = digest_map(["list"] + (["--authors"] if authors else []), text, what, fail)
+    return [tuple(line.split("\t", 1)) for line in out.decode().splitlines()]
+
+
+def katana_at(rev):
+    """lib/katana.sh's bytes at <rev>."""
+    p = subprocess.run(["git", "show", "%s:lib/katana.sh" % rev], cwd=ROOT, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        sys.stderr.write(p.stderr.decode(errors="replace"))
+        die("git show %s:lib/katana.sh failed" % rev, 2)
+    return p.stdout
 
 
 def run(args, cwd=ROOT, check=True):
@@ -174,36 +206,26 @@ def ready_prs():
     return sorted(json.loads(p.stdout), key=lambda pr: pr["number"])
 
 
-def map_lines(text):
-    """The digest map lines in text, as {version: value}."""
-    return {m.group(1): m.group(2) for m in map(MAP_LINE.match, text.splitlines()) if m}
-
-
-def author_lines(text):
-    """The digest map lines in text naming an author's container, as sorted
-    (version, container) pairs."""
-    return sorted((v, c) for v, c in map_lines(text).items() if author_digest(c))
-
-
-def added_map_lines(base, head):
-    diff = git("diff", "--no-renames", "%s...%s" % (base, head), "--", "lib/katana.sh")
-    return map_lines("\n".join(line[1:] for line in diff.splitlines()
-                               if line.startswith("+") and not line.startswith("+++")))
-
-
 def flags(pr, base, head):
     """What the maintainer reads closely in this PR, one line each."""
     out = []
     if pr.get("mergeable") == "CONFLICTING":
         out.append("conflicts with main: it can't join the batch until its author merges main into it")
     reg = registry()
-    for version, value in sorted(added_map_lines(base, head).items()):
-        if author_digest(value):
+    head_text = katana_at(head)
+    head_map = dict(map_entries(head_text, "#%d's lib/katana.sh" % pr["number"]))
+    head_authors = dict(map_entries(head_text, "#%d's lib/katana.sh" % pr["number"], authors=True))
+    # The lines it adds: each entry it writes, against where it left main.
+    fork = git("merge-base", base, head).strip()
+    base_map = dict(map_entries(katana_at(fork), "lib/katana.sh at %s" % fork[:12]))
+    for version, value in sorted(head_map.items()):
+        if base_map.get(version) == value:
+            continue
+        if version in head_authors:
             out.append("%s: copy %s into %s by its digest" % (version, value, reg))
         elif value == "unpublished":
             out.append("%s is unpublished: main's containers run publishes it after the merge, "
                        "and its digest is pinned on main (envs/README.md, Publishing a version)" % version)
-    head_map = map_lines(git("show", "%s:lib/katana.sh" % head))
     paths = git("diff", "--name-only", "--no-renames", "%s...%s" % (base, head)).splitlines()
     for slug in sorted({p.split("/")[1] for p in paths if p.startswith("workflows/") and p.count("/") >= 2}):
         proof = "workflows/%s/run-proof.json" % slug
@@ -217,7 +239,7 @@ def flags(pr, base, head):
             out.append("%s isn't a run proof bin/run-proof wrote" % proof)
             continue
         value = head_map.get(version, "")
-        want = author_digest(value) or (value if value.startswith("sha256:") else None)
+        want = digest_of(value) if version in head_authors else (value if value.startswith("sha256:") else None)
         if want and digest != want:
             out.append("%s ran %s at %s, not the %s its digest map line names" % (proof, version, digest, want))
     outside = run([os.path.join(ROOT, "bin", "outside-folder"), base, head], check=False)
@@ -308,7 +330,7 @@ def apply(pairs):
         if head != pr["headRefOid"]:
             die("#%d's head fetched as %s, not %s; nothing merged" % (n, head[:12], pr["headRefOid"][:12]))
         if docker:
-            for v, container in author_lines(git("show", "%s:lib/katana.sh" % head)):
+            for v, container in map_entries(katana_at(head), "#%d's lib/katana.sh" % n, authors=True):
                 die("#%d names %s for %s, and the batch's bin/check needs Apptainer to run an author's version "
                     "before its copy; nothing merged. Run --apply with Apptainer" % (n, container, v))
         batch.append((n, pr["title"], head))
@@ -337,8 +359,8 @@ def apply(pairs):
     # still names it, is the file the rewritten line resolves to: the
     # batch's bin/check runs the version before --copy makes the org's
     # copy. bin/envrun pulls only a file its cache lacks (#255).
-    with open(os.path.join(wt, "lib", "katana.sh")) as f:
-        authors = author_lines(f.read())
+    with open(os.path.join(wt, "lib", "katana.sh"), "rb") as f:
+        authors = sorted(map_entries(f.read(), "the batch's lib/katana.sh", authors=True, fail=undo))
     for v, container in authors:
         p = subprocess.run([os.path.join(wt, "bin", "envrun"), v, "true"], cwd=wt)
         if p.returncode != 0:
@@ -348,24 +370,18 @@ def apply(pairs):
     def pin_by_digest(path):
         """Rewrites each author's container line in the katana.sh at <path>,
         relative to the batch's worktree, to its digest alone, and returns
-        the (version, container) pairs it rewrote and the file's lines
-        after."""
-        with open(os.path.join(wt, path)) as f:
-            lines = f.read().split("\n")
-        found = []
-        for i, line in enumerate(lines):
-            m = MAP_LINE.match(line)
-            digest = m and author_digest(m.group(2))
-            if digest:
-                found.append((m.group(1), m.group(2)))
-                lines[i] = "    [%s]=%s" % (m.group(1), digest)
+        the (version, container) pairs it rewrote and the file's digest
+        map after, as {version: value}. bin/digest-map reads and pins it."""
+        with open(os.path.join(wt, path), "rb") as f:
+            text = f.read()
+        found = sorted(map_entries(text, path, authors=True, fail=undo))
         if found:
-            with open(os.path.join(wt, path), "w") as f:
-                f.write("\n".join(lines))
-        return found, lines
+            text = digest_map(["pin"], text, path, fail=undo)
+            with open(os.path.join(wt, path), "wb") as f:
+                f.write(text)
+        return found, dict(map_entries(text, path, fail=undo))
 
-    copies, lines = pin_by_digest("lib/katana.sh")
-    pinned = map_lines("\n".join(lines))
+    copies, pinned = pin_by_digest("lib/katana.sh")
     rewritten = ["lib/katana.sh"] if copies else []
     in_copies = []
     for path in sorted(glob.glob(os.path.join(wt, "workflows", "*", "lib", "katana.sh"))):
@@ -374,7 +390,7 @@ def apply(pairs):
         # Each must be a container IRIS's package holds after the batch:
         # one it copies, or one main already pins, by its digest.
         for v, container in found:
-            if pinned.get(v) != author_digest(container):
+            if pinned.get(v) != digest_of(container):
                 undo("%s names %s for %s, which lib/katana.sh doesn't pin by its digest, so main's copy would "
                      "pin a container IRIS's package lacks; its author copies the library again (bin/libcopy)"
                      % (path, container, v))
@@ -396,7 +412,7 @@ def apply(pairs):
         if p.returncode != 0:
             undo("committing the digest map's rewrite failed (above)")
     tip = git("rev-parse", "HEAD", cwd=wt).strip()
-    unpublished = sorted(v for v, value in map_lines("\n".join(lines)).items() if value == "unpublished")
+    unpublished = sorted(v for v, value in pinned.items() if value == "unpublished")
 
     print("The batch is %s on %s, in %s. Running its bin/check:" % (tip[:12], branch, wt))
     sys.stdout.flush()
@@ -467,7 +483,7 @@ def require_login(version, ref):
 
 def copy(version, ref):
     reg = registry()
-    digest = author_digest(ref)
+    digest = digest_of(ref)
     dst = "%s:%s" % (reg, version.replace("/", "-"))
 
     def tagged():
@@ -517,7 +533,7 @@ def main(argv):
         if len({n for n, _ in pairs}) != len(pairs):
             usage()
         apply(pairs)
-    elif argv[0] == "--copy" and len(argv) == 3 and VERSION.match(argv[1]) and author_digest(argv[2]):
+    elif argv[0] == "--copy" and len(argv) == 3 and VERSION.match(argv[1]) and is_author(argv[2]):
         copy(argv[1], argv[2])
     else:
         usage()
