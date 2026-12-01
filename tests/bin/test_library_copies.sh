@@ -1,6 +1,7 @@
 #!/bin/bash
 # bin/libcopy and bin/check's library copies check against throwaway repos,
-# each with its own copy of bin/check and bin/libcopy: a copy bin/libcopy
+# each with its own copy of bin/check, bin/libcopy and the bin/digest-map
+# it pins through: a copy bin/libcopy
 # makes passes, and one edited by hand, missing a file, holding a file
 # that isn't the job side's, or recording a commit outside HEAD's history
 # fails, as does an imaging form with no copy, while a lib/ holding only
@@ -32,7 +33,7 @@ commit() {
 make_tree() {
     local tree="$scratch/$1" f
     site_tree "$tree" seg:ct-lab:active
-    cp bin/libcopy "$tree/bin/libcopy"
+    cp bin/libcopy bin/digest-map "$tree/bin/"
     mkdir -p "$tree/lib/iris"
     for f in "${job_side[@]}"; do echo "# lib/$f" > "$tree/lib/$f"; done
     echo "# shared" > "$tree/lib/iris/tracking.py"

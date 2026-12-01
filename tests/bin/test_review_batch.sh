@@ -173,11 +173,11 @@ commit() { git -C "$src" add -A && git -C "$src" commit -qm "$1"; }
 
 # main: the ct-lab section with seg's card, the seg workflow, the lab
 # table [ct-lab]=ct/1, ct/1's recipe, the rest of the job side as stubs,
-# the tools under test, a bin/check that fails when RB_CHECK_FAIL is set
+# the tools under test, bin/digest-map among them, a bin/check that fails when RB_CHECK_FAIL is set
 # or bin/libcopy --check prints a problem, and a bin/katana-test whose
 # --tested says the batch needs no run.
 mkdir -p "$src/bin" "$src/lib/iris" "$src/workflows/seg/src" "$src/envs/ct/1"
-cp bin/review-batch bin/outside-folder bin/github-repo.sh bin/libcopy bin/envrun "$src/bin/"
+cp bin/review-batch bin/digest-map bin/outside-folder bin/github-repo.sh bin/libcopy bin/envrun "$src/bin/"
 for f in iris-job.sh iris/__init__.py iris/dataset.py iris/labels.py iris/record.py iris/rundir.py iris/volume.py; do
     echo "# lib/$f" > "$src/lib/$f"
 done
