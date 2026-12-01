@@ -47,11 +47,11 @@ IRIS_ENVS_FOLDER=/srv/scratch/katana_ai/iris/envs
 IRIS_TOOLS_ENV_VERSION=tools/1
 
 # The digest map: every environment version and its container's digest in
-# IRIS_ENV_REGISTRY, one "    [<env>/<n>]=<digest>" line each, so a script
-# that can't source bash reads it with a regex. <digest> is sha256:<64 hex>,
-# or "unpublished" until CI first publishes the version: CI builds every
-# unpublished version and prints the line to put here instead
-# (envs/README.md). On a workflow author's fork, CI publishes it under the
+# IRIS_ENV_REGISTRY, one "    [<env>/<n>]=<digest>" line each, which
+# bin/digest-map reads as text for a script that can't source it. <digest>
+# is sha256:<64 hex>, or "unpublished" until CI first publishes the
+# version: CI builds every unpublished version and prints the line to put
+# here instead (envs/README.md). On a workflow author's fork, CI publishes it under the
 # author's own GitHub account instead, and the line it prints names that
 # container in full, ghcr.io/<login>/iris-env@sha256:<64 hex>, until the
 # review batch copies it by digest into IRIS_ENV_REGISTRY and writes the
@@ -77,12 +77,15 @@ declare -gA IRIS_LAB_ENVS=(
 # lowercase and never the org's, whose own containers are their digest
 # alone. iris_is_author_env <word>: whether it is an author's container,
 # by the pattern IRIS_AUTHOR_ENV, which .githooks/pre-push takes from here
-# too. iris_form_pins <form>: the versions a form pins, one a line, from
-# its "  IRIS_ENV_VERSION=<env>/<n>" lines. bin/envpull-dm.sh, which runs
-# on the data mover and can't source this file, keeps its own copies of
-# the first and last, and bin/review-batch, which is Python, its own of
-# IRIS_AUTHOR_ENV; bin/check's "Katana constants" check compares both
-# pattern copies with it.
+# too, through bin/digest-map. iris_form_pins <form>: the versions a form
+# pins, one a line, from its "  IRIS_ENV_VERSION=<env>/<n>" lines.
+# bin/envpull-dm.sh, which runs on the data mover and can't source this
+# file, keeps its own copies of the first and last, and is told which
+# entries are authors' containers. bin/digest-map, which sources this file
+# for iris_is_author_env, is the one reader and rewriter of the digest
+# map's text form: a script that needs a map as text, at a commit, in a
+# library copy or pinned by digest as main pins it, pipes it through that
+# tool (#265), and one that needs only the current map sources this file.
 IRIS_AUTHOR_ENV='^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/iris-env@sha256:[0-9a-f]{64}$'
 iris_is_env_version() { [[ "$1" =~ ^[a-z0-9-]+/[1-9][0-9]*$ ]]; }
 iris_is_author_env() {

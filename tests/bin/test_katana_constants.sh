@@ -50,6 +50,14 @@ case_() {
 make_tree clean
 expect pass "$scratch/clean" "$name"
 
+# A workflow author's pull request names their own container in the digest
+# map until the review batch copies it, and passes, as it did when this
+# check compared copies of the author container pattern (#265).
+make_tree author
+digest_map_add "$scratch/author/lib/katana.sh" "ct/9=ghcr.io/alice-lab/iris-env@sha256:$(printf 'a%.0s' {1..64})" || exit 1
+git -C "$scratch/author" add -A
+expect pass "$scratch/author" "$name"
+
 case_ pass crlf workflows/seg/form.yml.erb 's/$/\r/'
 case_ pass crlf-modulefile module/modulefiles/iris 's/$/\r/'
 
