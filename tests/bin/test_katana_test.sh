@@ -12,6 +12,7 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 fake="$(mktemp -d)"
 trap 'rm -rf "$fake"' EXIT
+. tests/bin/lib.sh
 
 # Records its arguments in $fake/args and its stdin in $fake/tree.tar, and
 # exits with the code in $fake/exit-code (0 without one); to katana-dm, in
@@ -74,8 +75,14 @@ chmod +x "$fake/bin/ssh" "$fake/bin/qsub" "$fake/bin/rm"
 # module/bin's.
 repo="$fake/repo"
 mkdir -p "$repo/bin" "$repo/module/bin" "$repo/module/tests" "$repo/lib/tests/katana" "$repo/.githooks"
-cp bin/katana-test bin/tracked-tree "$repo/bin/"
+cp bin/katana-test bin/tracked-tree bin/digest-map "$repo/bin/"
 cp .githooks/pre-push "$repo/.githooks/"
+# The push hook reads each pushed digest map through bin/digest-map and
+# refuses one it can't read, so the fixture holds a map of IRIS's own, not
+# the branch's, which may name an author's container.
+a64=$(printf 'a%.0s' {1..64})
+katana_copy "$repo/lib/katana.sh"
+digest_map "$repo/lib/katana.sh" "ct/1=sha256:$a64" || exit 1
 cp lib/tests/katana/stand-in.sh "$repo/lib/tests/katana/"
 echo 'exit 0' > "$repo/module/tests/test_module.sh"
 echo committed > "$repo/tracked.txt"
@@ -235,6 +242,8 @@ run > /dev/null
 if tested; then fail "--tested: exit 0 after a failing run"; fi
 rm "$fake/exit-code"
 mkdir -p "$repo/workflows/seg/lib/iris" "$repo/workflows/seg/tests" "$repo/lib/tests/katana"
+# The library copy holds a map the push hook can read, as lib/katana.sh does.
+cp "$repo/lib/katana.sh" "$repo/workflows/seg/lib/katana.sh"
 # The tests it runs count too: 3c1201f changed lib/tests/form_helper.rb alone,
 # went to main untested and failed a form test there (#172). It comes last,
 # so the push hook's cases below push that helper-only change.

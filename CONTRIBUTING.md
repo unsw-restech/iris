@@ -53,7 +53,7 @@ iris/
 ├── .githooks/pre-commit              # Refuses a commit while git's index holds a script run by path without its executable bit (bin/exec-bits), printing the command that sets it
 ├── .githooks/commit-msg              # Refuses AI attribution, git's conflict list or a glossary Avoid word in a commit message; AGENTS.md turns the hooks on
 ├── .githooks/avoid-names(.pl)        # The glossary Avoid words bin/check fails in tracked files and commit-msg refuses in a message, and the script matching them
-├── .githooks/pre-push                # Refuses a push to main of a tree no full bin/check passed on, or whose forms, module, job library, library copies or the tests bin/katana-test runs no passing bin/katana-test tested, or whose digest map names an author's container, or with no bin/syspull listing since main last moved or the system clone was last deployed
+├── .githooks/pre-push                # Refuses a push to main of a tree no full bin/check passed on, or whose forms, module, job library, library copies or the tests bin/katana-test runs no passing bin/katana-test tested, or whose digest map, or a library copy's, names an author's container or bin/digest-map can't read it, or with no bin/syspull listing since main last moved or the system clone was last deployed
 ├── ruff.toml                         # The Python lint rules bin/check applies
 ├── bin/
 │   ├── avoid-uses                    # List every use of a GLOSSARY.md Avoid word in files or a ticket's text, or of one a branch adds (bin/check runs it)
