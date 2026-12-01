@@ -13,9 +13,16 @@ trap 'rm -rf "$fake"' EXIT
 . tests/bin/lib.sh
 
 repo="$fake/repo"
-mkdir -p "$repo/bin" "$repo/.githooks"
-cp bin/check-passed bin/tracked-tree "$repo/bin/"
+mkdir -p "$repo/bin" "$repo/.githooks" "$repo/lib"
+cp bin/check-passed bin/tracked-tree bin/digest-map "$repo/bin/"
 cp .githooks/pre-push "$repo/.githooks/"
+# The hook reads each pushed map through bin/digest-map, which refuses a
+# commit with none, so every commit holds one: the fixture's own, never the
+# branch's, whose map may name an author's container, as each author's pull
+# request does.
+a64=$(printf 'a%.0s' {1..64})
+katana_copy "$repo/lib/katana.sh"
+digest_map "$repo/lib/katana.sh" "ct/1=sha256:$a64" || exit 1
 echo one > "$repo/a.txt"
 git -C "$repo" init -q -b main
 git -C "$repo" add -A
@@ -104,14 +111,11 @@ push refs/heads/main "$merged" "$zero" > /dev/null || fail "pre-push: refused a 
 # A digest map line naming an author's container never reaches main, even
 # checked and with IRIS_UNCHECKED set: the review batch copies it and pins
 # its digest alone first. A branch may carry one, as a PR does.
-# It knows an author's container by lib/katana.sh's iris_is_author_env, as
+# It knows an author's container by bin/digest-map's list --authors, as
 # every other tool does, so the org's own package named in full isn't one.
-mkdir -p "$repo/lib"
-a64=$(printf 'a%.0s' {1..64})
 # map_line <value>: lib/katana.sh with a digest map of ct/1, IRIS's own,
-# and a ct/2 line of <value>, committed. The map is the fixture's own, so a
-# branch whose real map names an author's container, as each author's pull
-# request does, doesn't make every case an author's.
+# and a ct/2 line of <value>, committed. The map is the fixture's own, as
+# the first commit's is.
 map_line() {
     katana_copy "$repo/lib/katana.sh"
     digest_map "$repo/lib/katana.sh" "ct/1=sha256:$a64" "ct/2=$1" || exit 1
@@ -152,3 +156,38 @@ push refs/heads/side "$(git -C "$repo" rev-parse HEAD)" "$merged" > /dev/null ||
 copy_line "sha256:$a64"
 out="$(push refs/heads/main "$(git -C "$repo" rev-parse HEAD)" "$merged")" ||
     { fail "pre-push: refused a library copy with the digest alone:"; echo "$out" | sed 's/^/  /'; }
+
+# A map the hook can't read is never taken as one naming no author's
+# container: a pushed lib/katana.sh with no digest map, or a library copy
+# whose map is never closed, is refused, even checked and with
+# IRIS_UNCHECKED set, naming the file and the tool's message. A branch
+# still takes it.
+echo "# no digest map" > "$repo/lib/katana.sh"
+git -C "$repo" add lib; commit -m "lib/katana.sh has no digest map"
+record
+nomap="$(git -C "$repo" rev-parse HEAD)"
+out="$(IRIS_UNCHECKED="CI only" push refs/heads/main "$nomap" "$merged")" &&
+    fail "pre-push: let a lib/katana.sh with no digest map to main"
+grep -qF "lib/katana.sh" <<< "$out" && grep -qF "${nomap:0:7}" <<< "$out" && grep -qF "has no digest map" <<< "$out" ||
+    { fail "pre-push: refusal of a map it can't read doesn't name the file, the commit and the tool's message:"; echo "$out" | sed 's/^/  /'; }
+push refs/heads/side "$nomap" "$merged" > /dev/null || fail "pre-push: refused a lib/katana.sh with no digest map on a branch"
+copy_line "sha256:$a64"
+printf '%s\n' 'declare -gA IRIS_ENV_DIGESTS=(' "    [ct/1]=sha256:$a64" > "$repo/workflows/seg/lib/katana.sh"
+git -C "$repo" add workflows; commit -m "seg's copy has an unclosed digest map"
+record
+out="$(IRIS_UNCHECKED="CI only" push refs/heads/main "$(git -C "$repo" rev-parse HEAD)" "$merged")" &&
+    fail "pre-push: let a library copy with an unclosed digest map to main"
+grep -qF "workflows/seg/lib/katana.sh" <<< "$out" && grep -qF "no closing )" <<< "$out" ||
+    { fail "pre-push: refusal of an unclosed library copy map doesn't name the copy and the tool's message:"; echo "$out" | sed 's/^/  /'; }
+
+# A clone with no digest map tool can't check a map, so a push to main is
+# refused, even of a map naming no author's container.
+copy_line "sha256:$a64"
+rm "$repo/bin/digest-map"
+out="$(IRIS_UNCHECKED="CI only" push refs/heads/main "$(git -C "$repo" rev-parse HEAD)" "$merged")" &&
+    fail "pre-push: let a push to main through from a clone with no bin/digest-map"
+grep -qF "bin/digest-map" <<< "$out" ||
+    { fail "pre-push: refusal with no digest map tool doesn't name it:"; echo "$out" | sed 's/^/  /'; }
+push refs/heads/side "$(git -C "$repo" rev-parse HEAD)" "$merged" > /dev/null ||
+    fail "pre-push: refused a push to a branch from a clone with no bin/digest-map"
+git -C "$repo" checkout -q bin/digest-map
