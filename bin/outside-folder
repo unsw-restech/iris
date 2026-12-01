@@ -127,10 +127,9 @@ tier_norm() {
 }
 
 # digest_keys <commit>: the versions in lib/katana.sh's digest map at
-# <commit>, one a line.
+# <commit>, one a line, as this clone's bin/digest-map lists them.
 digest_keys() {
-    git show "$1:lib/katana.sh" 2> /dev/null | tr -d '\r' |
-        sed -nE '/^declare -gA IRIS_ENV_DIGESTS=\(/,/^\)/s/^    \[([^]]+)\]=.*/\1/p'
+    git show "$1:lib/katana.sh" 2> /dev/null | bin/digest-map list | cut -f1
 }
 
 # katana_norm <commit> <lab> <env>: lib/katana.sh at <commit> without the
