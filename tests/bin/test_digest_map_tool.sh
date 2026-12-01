@@ -1,5 +1,5 @@
 #!/bin/bash
-# bin/digest-map, the one reader of the digest map's text form (#266):
+# bin/digest-map, the reader of the digest map's text form (#266):
 # list, list --authors and pin run on fixture texts on standard input,
 # each case checking stdout byte for byte and the exit status. The cases:
 # an org digest, unpublished and an author's container; the org's own

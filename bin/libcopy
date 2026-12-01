@@ -24,7 +24,9 @@
 # "    [<env>/<n>]=sha256:<hex>" with the same <hex>. bin/review-batch
 # --apply writes it so, as in lib/katana.sh, since main never names an
 # author's container (#256); copying again instead would bring in every
-# lib/ change since the copy was tested.
+# lib/ change since the copy was tested. A copy's katana.sh that differs
+# from a lib/katana.sh bin/digest-map can't read fails with the tool's
+# message, naming the commit.
 #
 # The commit recorded is the last one that changed the job side at HEAD,
 # whose job side is HEAD's, so a copy made on a branch that leaves lib/
@@ -64,7 +66,7 @@ copy() {
 
 # Each problem with the copy in $1, a workflow's lib/.
 check_copy() {
-    local dir="$1" slug commit f want have listed
+    local dir="$1" slug commit f want have listed pinned
     slug="$(basename "$(dirname "$dir")")"
     local again="copy again with bin/libcopy $slug"
     if [ ! -f "$dir/$RECORD" ]; then
@@ -87,8 +89,14 @@ check_copy() {
             echo "$dir/$f: missing; $again"
         elif [ -z "$want" ]; then
             echo "$dir/$f: lib/$f is not in $commit; $again"
-        elif [ "$have" != "$want" ] && { [ "$f" != katana.sh ] ||
-            [ "$have" != "$(git cat-file blob "$want" | bin/digest-map pin 2> /dev/null | git hash-object --stdin)" ]; }; then
+        elif [ "$have" = "$want" ]; then
+            :
+        elif [ "$f" = katana.sh ] && ! pinned="$(git cat-file blob "$want" | bin/digest-map pin 2>&1 > /dev/null)"; then
+            # A refusal names its input, so this keeps the tool's message
+            # and drops what it pinned; the branch below pins it again.
+            echo "$dir/$f: can't read lib/$f at ${commit:0:12}'s digest map: ${pinned:-bin/digest-map failed}"
+        elif [ "$f" != katana.sh ] ||
+            [ "$have" != "$(git cat-file blob "$want" | bin/digest-map pin | git hash-object --stdin)" ]; then
             echo "$dir/$f: differs from lib/$f at ${commit:0:12}, which $RECORD records. A copy is never edited by hand: change lib/, then $again"
         fi
     done

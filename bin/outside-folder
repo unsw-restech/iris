@@ -135,6 +135,8 @@ digest_keys() {
 # katana_norm <commit> <lab> <env>: lib/katana.sh at <commit> without the
 # digest map lines of versions of <env> that <base>'s map lacks, and with
 # <lab>'s lab table line pointing at <env>/N, whatever version it names.
+# The one reader of the map's text form besides bin/digest-map, since it
+# drops lines from the whole file, which the tool's list and pin don't.
 katana_norm() {
     git show "$1:lib/katana.sh" 2> /dev/null | tr -d '\r' |
         OF_LAB="$2" OF_ENV="$3" OF_KEYS="$(digest_keys "$base")" perl -ne '
