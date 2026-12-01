@@ -128,6 +128,12 @@ make_tree author-comment
 add_version author-comment microct/2 "ghcr.io/an-author/iris-env@$digest" 'numpy==2.3.0' 'xarray==2025.6.1'
 edit author-comment lib/katana.sh 's|^\(    \[microct/2\]=.*\)$|\1  # mine|'
 expect fail "$scratch/author-comment" "$name"
+# A library copy's map is read the same way, since pre-push reads each.
+make_tree copy-padded
+mkdir -p "$scratch/copy-padded/workflows/seg/lib"
+cp "$scratch/copy-padded/lib/katana.sh" "$scratch/copy-padded/workflows/seg/lib/katana.sh"
+edit copy-padded workflows/seg/lib/katana.sh 's|^    \[microct/1\]|  [microct/1]|'
+expect fail "$scratch/copy-padded" "$name"
 
 # Versions are <env>/<n> counting from 1, each with its recipe in envs/.
 make_tree bad-name

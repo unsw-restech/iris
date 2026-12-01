@@ -21,12 +21,13 @@
 # is one: its pattern stays there, on the job side, and this tool, which
 # no library copy carries (ADR-0009), sources it. list ignores a line's
 # trailing carriage return; pin keeps each line's own ending and a last
-# line with no newline. A line in the map it can't parse it passes
-# through, and it never judges whether a value is valid: that is
-# bin/check's digest map rule, which also fails an entry bash reads from
-# a line this tool doesn't list (#274). It prints nothing and exits 1, naming its
-# input, when the map's opening line or its closing ")" is missing; 2 on
-# a bad usage or with no lib/katana.sh.
+# line with no newline. It never judges whether a value is valid: that is
+# bin/check's digest map rule. It refuses a line it can't read that bash
+# would read as an entry, inside the map or setting it after (#274),
+# since list --authors would miss it; a blank or comment line in the map
+# passes through. It prints nothing and exits 1, naming its input, when
+# the map's opening line or its closing ")" is missing or on such a line;
+# 2 on a bad usage or with no lib/katana.sh.
 
 usage() { echo "usage: bin/digest-map list [--authors] | bin/digest-map pin  (reads standard input)" >&2; exit 2; }
 case "$*" in
@@ -45,16 +46,25 @@ mode="$1" authors_only=""
 [ "$*" = "list --authors" ] && authors_only=yes
 open='declare -gA IRIS_ENV_DIGESTS=('
 entry='^    \[([^]]+)\]=([^[:space:]]+)$'
-out="" state=before nl=$'\n'
+# Lines bash reads as no entry: blank, or a comment.
+none='^[[:space:]]*(#.*)?$'
+# A line setting the map anywhere but its own declare line.
+sets='^[^#]*IRIS_ENV_DIGESTS(\[[^]]*\])?\+?='
+out="" state=before nl=$'\n' n=0 unread=""
 # The last line with no newline is read too, nl then empty.
 while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
     cr="" bare="$line"
+    n=$((n + 1))
     [[ "$bare" == *$'\r' ]] && { cr=$'\r'; bare="${bare%$'\r'}"; }
     if [ "$state" = before ] && [ "$bare" = "$open" ]; then
         state=in
     elif [ "$state" = in ] && [ "$bare" = ")" ]; then
         state=after
-    elif [ "$state" = in ] && [[ "$bare" =~ $entry ]]; then
+    elif [ "$state" != in ] && [[ "$bare" =~ $sets ]]; then
+        unread+="  line $n: $bare"$'\n'
+    elif [ "$state" = in ] && ! [[ "$bare" =~ $entry ]]; then
+        [[ "$bare" =~ $none ]] || unread+="  line $n: $bare"$'\n'
+    elif [ "$state" = in ]; then
         # Kept before iris_is_author_env, whose own =~ resets them.
         version="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
         if [ "$mode" = pin ]; then
@@ -70,4 +80,8 @@ case "$state" in
     before) echo "digest-map: standard input has no digest map, no \"$open\" line" >&2; exit 1 ;;
     in) echo "digest-map: standard input's digest map has no closing ) line" >&2; exit 1 ;;
 esac
+if [ -n "$unread" ]; then
+    printf '%s\n%s' "digest-map: standard input sets the digest map on lines it can't read; write each entry '    [<env>/<n>]=<value>' inside the map, with nothing after the value (#274):" "$unread" >&2
+    exit 1
+fi
 printf '%s' "$out"

@@ -5,8 +5,11 @@
 # an org digest, unpublished and an author's container; the org's own
 # registry written in full, which is no author's; CRLF input and a last
 # line with no newline; and no map or an unclosed map, refused with
-# nothing on stdout and the input named on stderr. A line that looks like
-# a map line outside the map, such as the lab table's, is no entry. It
+# nothing on stdout and the input named on stderr, as is an entry bash
+# reads that the tool can't, padded, with a trailing comment or set after
+# the map (#274), while a blank or comment line in the map passes. A
+# line that looks like a map line outside the map, such as the lab
+# table's, is no entry. It
 # covers lib/katana.sh's iris_is_author_env, which the tool sources.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
@@ -34,8 +37,8 @@ crlf() { sed 's/$/\r/' "$1" > "$2"; }
 chop() { head -c -1 "$1" > "$2"; }
 
 # The map with an org digest, unpublished and an author's container, a
-# line in it the tool can't parse, and around it a comment and the lab
-# table, whose line is shaped like a map line.
+# comment line in it, no entry to bash or the tool, and around it a
+# comment and the lab table, whose line is shaped like a map line.
 text "$scratch/mixed" '# the digest map' "$open" \
     "    [ct/1]=$a" '    [ct/2]=unpublished' "    [ct/3]=$author" '    # not an entry' ')' \
     'declare -gA IRIS_LAB_ENVS=(' "    [ct-lab]=$author" ')'
@@ -61,6 +64,16 @@ chop "$scratch/crlf.pinned" "$scratch/crlf-open-end.pinned"
 # No map; and a map with no closing ")".
 text "$scratch/no-map" '# no map here' "    [ct/1]=$a"
 text "$scratch/unclosed" "$open" "    [ct/1]=$author"
+
+# A map entry bash reads that the tool can't, so list --authors would miss
+# it (#274): a padded line, a trailing comment, and an entry set after the
+# map. A blank line and a comment in the map are no entries to either.
+text "$scratch/padded" "$open" "    [ct/1]=$a" "  [ct/2]=$author" ')'
+text "$scratch/commented" "$open" "    [ct/1]=$a" "    [ct/2]=$author  # mine" ')'
+text "$scratch/set-after" "$open" "    [ct/1]=$a" ')' "IRIS_ENV_DIGESTS[ct/2]=$author"
+text "$scratch/added-after" "$open" "    [ct/1]=$a" ')' "IRIS_ENV_DIGESTS+=([ct/2]=$author)"
+text "$scratch/blank" "$open" "    [ct/1]=$a" '' '  # a comment' ')'
+text "$scratch/blank.list" "ct/1	$a"
 
 # runs <input> <expected stdout> <expected status> <args>...: bin/digest-map
 # <args> on <input> prints exactly <expected stdout>'s bytes and exits
@@ -97,6 +110,16 @@ runs no-map           empty                     1       pin
 runs unclosed         empty                     1       list
 runs unclosed         empty                     1       list --authors
 runs unclosed         empty                     1       pin
+runs padded           empty                     1       list
+runs padded           empty                     1       list --authors
+runs padded           empty                     1       pin
+runs commented        empty                     1       list --authors
+runs commented        empty                     1       pin
+runs set-after        empty                     1       list --authors
+runs set-after        empty                     1       pin
+runs added-after      empty                     1       list --authors
+runs blank            blank.list                0       list
+runs blank            blank                     0       pin
 runs mixed            empty                     2       is-author
 runs mixed            empty                     2       validate
 runs mixed            empty                     2       list --all
