@@ -1,5 +1,6 @@
 #!/bin/bash
-# The one reader of the digest map's text form (#265): lib/katana.sh's
+# The reader of the digest map's text form (#265), which only
+# bin/outside-folder's katana_norm reads otherwise: lib/katana.sh's
 # IRIS_ENV_DIGESTS as written, from its "declare -gA IRIS_ENV_DIGESTS=("
 # line to its ")" line, one "    [<env>/<n>]=<value>" line per entry. A
 # script that needs only the current map sources lib/katana.sh instead.
@@ -35,6 +36,8 @@ esac
 # shellcheck source=lib/katana.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/katana.sh" || exit 2
 
+mode="$1" authors_only=""
+[ "$*" = "list --authors" ] && authors_only=yes
 open='declare -gA IRIS_ENV_DIGESTS=('
 entry='^    \[([^]]+)\]=([^[:space:]]+)$'
 out="" state=before nl=$'\n'
@@ -49,14 +52,13 @@ while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
     elif [ "$state" = in ] && [[ "$bare" =~ $entry ]]; then
         # Kept before iris_is_author_env, whose own =~ resets them.
         version="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
-        if iris_is_author_env "$value"; then
-            [ "$1" = pin ] && line="    [$version]=${value#*@}$cr"
-            [ "$1" = list ] && out+="$version"$'\t'"$value"$'\n'
-        elif [ "$*" = list ]; then
+        if [ "$mode" = pin ]; then
+            iris_is_author_env "$value" && line="    [$version]=${value#*@}$cr"
+        elif [ -z "$authors_only" ] || iris_is_author_env "$value"; then
             out+="$version"$'\t'"$value"$'\n'
         fi
     fi
-    [ "$1" != pin ] || out+="$line$nl"
+    [ "$mode" != pin ] || out+="$line$nl"
 done
 
 case "$state" in

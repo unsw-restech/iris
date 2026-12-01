@@ -7,7 +7,8 @@
 # fails, as does an imaging form with no copy, while a lib/ holding only
 # ignored files, or one deeper than a workflow's own, is no copy. The
 # review batch's rewrite of an author's container line in a copy's
-# katana.sh to its digest alone passes, and any other change there fails.
+# katana.sh to its digest alone passes, and any other change there fails,
+# naming bin/digest-map's message when it can't read lib/katana.sh.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_library_copies.sh
@@ -211,3 +212,15 @@ rewritten no-newline "s|^    \[ct/2\]=.*|    [ct/2]=sha256:$a64|"
 truncate -s -1 "$scratch/no-newline/workflows/seg/lib/katana.sh"
 commit no-newline
 expect fail "$scratch/no-newline" "$name"
+
+# A copy's katana.sh that differs from a lib/katana.sh bin/digest-map can't
+# read, here one with no digest map, fails naming the file, the commit and
+# the tool's own message, not as a copy to make again.
+copied unreadable
+echo "# a fix" >> "$scratch/unreadable/workflows/seg/lib/katana.sh"
+commit unreadable
+expect fail "$scratch/unreadable" "$name"
+source=$(git -C "$scratch/unreadable" rev-parse --short=12 HEAD~2)
+out="$("$scratch/unreadable/bin/check" "$name" 2>&1)"
+grep -q "workflows/seg/lib/katana.sh: can't read lib/katana.sh at $source's digest map: digest-map: .*no digest map" <<< "$out" ||
+    { echo "unreadable: the message doesn't name the file, the commit and bin/digest-map's message"; echo "$out" | sed 's/^/  /'; }

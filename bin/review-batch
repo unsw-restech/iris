@@ -31,7 +31,7 @@ pulls into bin/envrun's cache each author's container lib/katana.sh then
 names, by the author's ref, rewrites each author's container line in
 lib/katana.sh, and in each workflow's library copy of it,
 workflows/<slug>/lib/katana.sh, to its digest alone, commits that, and runs
-bin/check there. bin/digest-map, the one reader of the map's text form
+bin/check there. bin/digest-map, the reader of the map's text form
 (#265), reads each map and pins it, and lib/katana.sh's
 iris_is_author_env judges a single container, such as --copy's, so the
 batch keeps no copy of either pattern. The copies are rewritten in
@@ -137,7 +137,9 @@ def is_author(value):
 
 
 def digest_of(container):
-    """An author's container's digest, as main pins it."""
+    """An author's container's digest, as main pins it. Every caller passes
+    one iris_is_author_env says is an author's, whose pattern ends in
+    @sha256:<hex>, so the split always finds the @."""
     return container.split("@", 1)[1]
 
 

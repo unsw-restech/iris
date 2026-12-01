@@ -82,10 +82,12 @@ declare -gA IRIS_LAB_ENVS=(
 # bin/envpull-dm.sh, which runs on the data mover and can't source this
 # file, keeps its own copies of the first and last, and is told which
 # entries are authors' containers. bin/digest-map, which sources this file
-# for iris_is_author_env, is the one reader and rewriter of the digest
-# map's text form: a script that needs a map as text, at a commit, in a
-# library copy or pinned by digest as main pins it, pipes it through that
-# tool (#265), and one that needs only the current map sources this file.
+# for iris_is_author_env, reads and rewrites the digest map's text form: a
+# script that needs a map as text, at a commit, in a library copy or pinned
+# by digest as main pins it, pipes it through that tool (#265), and one
+# that needs only the current map sources this file. The one exception is
+# bin/outside-folder's katana_norm, which drops a branch's new versions'
+# map lines from the whole file to compare the rest.
 IRIS_AUTHOR_ENV='^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/iris-env@sha256:[0-9a-f]{64}$'
 iris_is_env_version() { [[ "$1" =~ ^[a-z0-9-]+/[1-9][0-9]*$ ]]; }
 iris_is_author_env() {
