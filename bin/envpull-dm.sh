@@ -3,11 +3,15 @@
 #
 #   bash -s -- <list|pull|own|remove> <env>/<n>|- <folder>
 #       <system clone> <registry> <tools version>
-#       [map:<env>/<n>=<digest>]... [pin:<env>/<n>=<slug>]...
+#       [map:<env>/<n>=<value>]... [author:<env>/<n>=<container>]...
+#       [pin:<env>/<n>=<slug>]...
 #
 # <folder> is the environments folder, or for own the author's own folder
-# with %u for this USER. map: words are lib/katana.sh's digest map, pin:
-# words the forms of the checkout bin/envpull ran from. The system clone's
+# with %u for this USER. map: words are lib/katana.sh's digest map, and an
+# author: word beside an entry's map: word says it names a workflow
+# author's container, as bin/envpull tells by lib/katana.sh's
+# iris_is_author_env: this side keeps no copy of that pattern. pin: words
+# are the forms of the checkout bin/envpull ran from. The system clone's
 # forms and the tools version pin versions too. See bin/envpull for what
 # each mode does.
 
@@ -17,13 +21,14 @@ folder="${folder//%u/$USER}"
 # Copies of lib/katana.sh's iris_is_env_version pattern and iris_form_pins,
 # since this runs on the data mover over stdin and can't source the clone.
 version='^[a-z0-9-]+/[1-9][0-9]*$'
-declare -A digest=() pinned=()
+declare -A digest=() author=() pinned=()
 # pin <env>/<n> <by>: <by> pins the version.
 pin() { pinned[$1]="${pinned[$1]:+${pinned[$1]}, }$2"; }
 
 for a in "$@"; do
     case "$a" in
         map:*=*) a="${a#map:}"; digest[${a%%=*}]="${a#*=}" ;;
+        author:*=*) a="${a#author:}"; author[${a%%=*}]="${a#*=}" ;;
         pin:*=*) a="${a#pin:}"; pin "${a%%=*}" "${a#*=} in this checkout" ;;
     esac
 done
@@ -39,19 +44,15 @@ for f in "$clone"/workflows/*/form.yml.erb; do
     done < <(tr -d '\r' < "$f" | sed -nE 's/^  IRIS_ENV_VERSION=(.*)$/\1/p')
 done
 
-# A copy of lib/katana.sh's IRIS_AUTHOR_ENV, iris_is_author_env's pattern, an author's
-# container, published by CI on their fork (#138); bin/check compares it.
-author='^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/iris-env@sha256:[0-9a-f]{64}$'
-
 # no_digest <env>/<n>: prints why the map gives the version no digest to
-# pull it by, "unpublished", "author" for an author's container, which only
-# own pulls, or "not in lib/katana.sh's digest map", or nothing if it
+# pull it by, "unpublished", "author" for an author's container, one with
+# an author: word, which only own pulls, or "not in lib/katana.sh's digest map", or nothing if it
 # gives one.
 no_digest() {
     case "${digest[$1]-}" in
         sha256:*) ;;
         unpublished) echo unpublished ;;
-        *) if [[ "${digest[$1]}" =~ $author ]]; then
+        *) if [ -n "${digest[$1]+x}" ] && [ "${author[$1]-}" = "${digest[$1]}" ]; then
                [ "$mode" = own ] || echo author
            else
                echo "not in lib/katana.sh's digest map"

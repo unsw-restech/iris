@@ -52,12 +52,15 @@ esac
 [ "$target" = - ] || iris_is_env_version "$target" || usage
 
 # The digest map and this checkout's pins, as words the remote shell keeps
-# whole: bin/check holds both to these forms.
+# whole: bin/check holds both to these forms. An entry naming an author's
+# container gets an author: word beside its map: word, since the data
+# mover's side can't source lib/katana.sh to tell one itself.
 args=()
 for v in "${!IRIS_ENV_DIGESTS[@]}"; do
     iris_is_env_version "$v" && iris_is_env_digest "${IRIS_ENV_DIGESTS[$v]}" ||
         { echo "envpull: lib/katana.sh's digest map has [$v]=${IRIS_ENV_DIGESTS[$v]}; run bin/check" >&2; exit 2; }
     args+=("map:$v=${IRIS_ENV_DIGESTS[$v]}")
+    ! iris_is_author_env "${IRIS_ENV_DIGESTS[$v]}" || args+=("author:$v=${IRIS_ENV_DIGESTS[$v]}")
 done
 for f in "$here"/../workflows/*/form.yml.erb; do
     [ -f "$f" ] || continue

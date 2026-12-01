@@ -222,6 +222,10 @@ expect 1 "the pull failed; nothing written"
 author="ghcr.io/an-author/iris-env@$b"
 reset; map "microct/1=$a" "microct/2=$author"; pin "$repo" seg microct/2
 expect 0 "microct/2: published under an author's own account"
+# The desktop tells the author's container, by lib/katana.sh's own test,
+# and the data mover is told it beside the map: word (#271).
+grep -qxF "author:microct/2=$author" "$fake/args" || echo "envpull: no author: word for microct/2's author's container"
+! grep -q "^author:microct/1=" "$fake/args" || echo "envpull: an author: word for microct/1, the org's digest"
 [ ! -e "$envs/microct/2.sif" ] || echo "envpull: put an author's container in the environments folder"
 expect 1 "published under an author's own account" --pull microct/2
 [ ! -e "$envs/microct/2.sif" ] || echo "envpull --pull: put an author's container in the environments folder"
