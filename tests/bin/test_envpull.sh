@@ -127,13 +127,14 @@ rm "$envs/microct/1.digest"
 expect 1 "holds 'nothing'"
 no_pull no-digest
 
-# A container file nothing pins is listed with the go-ahead it needs, and
-# kept; --remove takes it and its digest file, and says how to get it back.
+# A container file nothing pins is listed as kept, with the --remove line
+# that would delete it; --remove takes it and its digest file, and says how
+# to get it back.
 reset; map "microct/1=$a" "microct/2=$b"; pin "$repo" seg microct/1
 mkdir -p "$envs/microct"
 echo old > "$envs/microct/2.sif"; echo "$b" > "$envs/microct/2.digest"
-expect 0 "bin/envpull --remove microct/2"
-expect 0 "$envs/microct/2.sif: nothing pins microct/2"
+expect 0 "bin/envpull --remove microct/2 deletes it"
+expect 0 "$envs/microct/2.sif: nothing pins microct/2, kept"
 [ -e "$envs/microct/2.sif" ] || echo "envpull list: removed an unpinned file"
 expect 0 "bin/envpull --pull microct/2 pulls it again" --remove microct/2
 [ ! -e "$envs/microct/2.sif" ] && [ ! -e "$envs/microct/2.digest" ] || echo "envpull --remove: kept the file or its digest"

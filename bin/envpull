@@ -19,8 +19,9 @@
 # before bin/syspull deploys a form that pins it. An unpublished version is
 # skipped. A pull is by digest alone, into IRIS_ENVS_FOLDER/<env>/<n>.sif
 # with the digest in <env>/<n>.digest beside it, and never replaces a file
-# already there. --remove deletes: get Patrick's go-ahead naming the file
-# first, as the listing says; --pull brings a version back by digest.
+# already there. The listing keeps a file nothing pins (envs/README.md says
+# why). --remove deletes: get the IRIS maintainer's go-ahead naming the
+# file first; --pull brings a version back by digest.
 # Pulls need no login, since the package is public (#132). Over
 # `ssh katana-dm`; bin/envpull-dm.sh is the side that runs there.
 #

@@ -141,7 +141,7 @@ case "$mode" in
             if [ -n "$why" ]; then
                 echo "$file: nothing pins $v, but it is $why, so bin/envpull --pull couldn't bring it back and bin/envpull --remove keeps it."
             else
-                echo "$file: nothing pins $v. To remove it, get Patrick's go-ahead naming that file, then: bin/envpull --remove $v"
+                echo "$file: nothing pins $v, kept, since a form at an older commit or in a checkout this listing doesn't read may still pin it (bin/envpull --remove $v deletes it)."
             fi
         done
         ;;
