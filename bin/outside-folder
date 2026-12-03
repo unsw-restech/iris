@@ -31,6 +31,9 @@ for c in "$base" "$head"; do
 done
 # shellcheck source=lib/katana.sh
 . lib/katana.sh
+# katana_norm's scratch copy of lib/katana.sh, which bin/digest-map edits.
+tmp="$(mktemp)" || exit 2
+trap 'rm -f "$tmp"' EXIT
 
 # allowed <slug>: what a PR changing workflows/<slug>/ may also change
 # unflagged, one a line: a folder (ending in /) or a file; "card", the
@@ -126,27 +129,53 @@ tier_norm() {
         print "$_\n"'
 }
 
+# table <entries> <table>: lib/katana.sh's entries of <table>, "digests"
+# or "labs", from bin/digest-map's entries listing <entries>, one
+# "<key><TAB><value>" a line.
+table() {
+    awk -F '\t' -v t="$2" '$1 == "lib/katana.sh" && $3 == t { print $4 "\t" $5 }' <<< "$1"
+}
+
 # digest_keys <commit>: the versions in lib/katana.sh's digest map at
-# <commit>, one a line, as this clone's bin/digest-map lists them.
+# <commit>, one a line, as this clone's bin/digest-map lists them; none
+# where the tool can't read the commit.
 digest_keys() {
-    git show "$1:lib/katana.sh" 2> /dev/null | bin/digest-map list | cut -f1
+    local e
+    e="$(bin/digest-map entries "$1" 2> /dev/null)" || return 0
+    table "$e" digests | cut -f1
+}
+
+# lab_value <commit> <lab>: <lab>'s environment version in lib/katana.sh's
+# lab table at <commit>, empty if it has none or the tool can't read it.
+lab_value() {
+    local e
+    e="$(bin/digest-map entries "$1" 2> /dev/null)" || return 0
+    table "$e" labs | awk -F '\t' -v l="$2" '$1 == l { print $2 }'
 }
 
 # katana_norm <commit> <lab> <env>: lib/katana.sh at <commit> without the
 # digest map lines of versions of <env> that <base>'s map lacks, and with
-# <lab>'s lab table line pointing at <env>/N, whatever version it names.
-# The one reader of the map's text form besides bin/digest-map, since it
-# drops lines from the whole file, which the tool's list and pin don't.
+# <lab>'s lab table line set back to <base>'s value where both name a
+# version of <env>, carriage returns stripped. Its tables are read and
+# written through bin/digest-map, so it fails, with the tool's refusal on
+# standard error, where the tool refuses lib/katana.sh at <commit>.
 katana_norm() {
-    git show "$1:lib/katana.sh" 2> /dev/null | tr -d '\r' |
-        OF_LAB="$2" OF_ENV="$3" OF_KEYS="$(digest_keys "$base")" perl -ne '
-        BEGIN { %k = map { $_ => 1 } split " ", $ENV{OF_KEYS}; ($lab, $env) = @ENV{qw(OF_LAB OF_ENV)} }
-        $map = 1 if /^declare -gA IRIS_ENV_DIGESTS=\($/;
-        $labs = 1 if /^declare -gA IRIS_LAB_ENVS=\($/;
-        $map = $labs = 0 if /^\)$/;
-        next if $map && /^    \[(\Q$env\E\/[1-9][0-9]*)\]=/ && !$k{$1};
-        s{^    \[\Q$lab\E\]=\Q$env\E/[1-9][0-9]*$}{    [$lab]=$env/N} if $labs;
-        print'
+    local e keys key value was
+    e="$(bin/digest-map entries "$1")" || return 1
+    git show "$1:lib/katana.sh" > "$tmp" || return 1
+    keys="$(digest_keys "$base")"
+    while IFS=$'\t' read -r key value; do
+        [[ "$key" == "$3"/* ]] && iris_is_env_version "$key" || continue
+        grep -qxF -- "$key" <<< "$keys" && continue
+        bin/digest-map remove "$tmp" digests "$key" || return 1
+    done < <(table "$e" digests)
+    value="$(table "$e" labs | awk -F '\t' -v l="$2" '$1 == l { print $2 }')"
+    was="$(lab_value "$base" "$2")"
+    if [[ "$value" == "$3"/* ]] && iris_is_env_version "$value" &&
+        [[ "$was" == "$3"/* ]] && iris_is_env_version "$was"; then
+        bin/digest-map set "$tmp" labs "$2" "$was" || return 1
+    fi
+    tr -d '\r' < "$tmp"
 }
 
 paths="$(git diff --name-only --no-renames "$base...$head")" || exit 2
@@ -178,7 +207,9 @@ while IFS= read -r p; do
         echo "CONTRIBUTING.md (beyond the tier table's lines for ${slugs[*]})"
     elif [[ "$pass" = "digests "* ]]; then
         read -r _ lab env <<< "$pass"
-        [ "$(katana_norm "$base" "$lab" "$env")" != "$(katana_norm "$head" "$lab" "$env")" ] || continue
+        if was="$(katana_norm "$base" "$lab" "$env")" && now="$(katana_norm "$head" "$lab" "$env")"; then
+            [ "$was" != "$now" ] || continue
+        fi
         echo "lib/katana.sh (beyond $env's new versions in the digest map and $lab's lab table line)"
     elif [ -z "$pass" ]; then
         echo "$p"
