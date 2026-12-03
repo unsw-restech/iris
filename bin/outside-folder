@@ -129,51 +129,46 @@ tier_norm() {
         print "$_\n"'
 }
 
-# table <entries> <table>: lib/katana.sh's entries of <table>, "digests"
-# or "labs", from bin/digest-map's entries listing <entries>, one
-# "<key><TAB><value>" a line.
-table() {
-    awk -F '\t' -v t="$2" '$1 == "lib/katana.sh" && $3 == t { print $4 "\t" $5 }' <<< "$1"
+# katana_entries <commit> <table>: lib/katana.sh's entries of <table>,
+# "digests" or "labs", at <commit>, one "<key><TAB><value>" a line, as
+# bin/digest-map reads lib/katana.sh alone; fails, with the tool's
+# message on standard error, where the tool can't read it.
+katana_entries() {
+    local listed
+    listed="$(bin/digest-map entries --file lib/katana.sh --table "$2" "$1")" || return 1
+    [ -z "$listed" ] || cut -f4,5 <<< "$listed"
 }
 
-# digest_keys <commit>: the versions in lib/katana.sh's digest map at
-# <commit>, one a line, as this clone's bin/digest-map lists them; none
-# where the tool can't read the commit.
-digest_keys() {
-    local e
-    e="$(bin/digest-map entries "$1" 2> /dev/null)" || return 0
-    table "$e" digests | cut -f1
-}
+# value_of <entries> <key>: <key>'s value among katana_entries' lines
+# <entries>, empty if none.
+value_of() { awk -F '\t' -v k="$2" '$1 == k { print $2 }' <<< "$1"; }
 
-# lab_value <commit> <lab>: <lab>'s environment version in lib/katana.sh's
-# lab table at <commit>, empty if it has none or the tool can't read it.
-lab_value() {
-    local e
-    e="$(bin/digest-map entries "$1" 2> /dev/null)" || return 0
-    table "$e" labs | awk -F '\t' -v l="$2" '$1 == l { print $2 }'
-}
+# is_version_of <value> <env>: whether <value> is a version of <env>.
+is_version_of() { [[ "$1" == "$2"/* ]] && iris_is_env_version "$1"; }
 
 # katana_norm <commit> <lab> <env>: lib/katana.sh at <commit> without the
 # digest map lines of versions of <env> that <base>'s map lacks, and with
 # <lab>'s lab table line set back to <base>'s value where both name a
 # version of <env>, carriage returns stripped. Its tables are read and
-# written through bin/digest-map, so it fails, with the tool's refusal on
-# standard error, where the tool refuses lib/katana.sh at <commit>.
+# written through bin/digest-map, which reads lib/katana.sh alone, so it
+# fails, with the tool's message on standard error, where the tool can't
+# read lib/katana.sh at <commit> or at <base>.
 katana_norm() {
-    local e keys key value was
-    e="$(bin/digest-map entries "$1")" || return 1
+    local versions base_versions labs base_labs key lab_env base_lab_env
+    versions="$(katana_entries "$1" digests)" || return 1
+    base_versions="$(katana_entries "$base" digests)" || return 1
+    labs="$(katana_entries "$1" labs)" || return 1
+    base_labs="$(katana_entries "$base" labs)" || return 1
     git show "$1:lib/katana.sh" > "$tmp" || return 1
-    keys="$(digest_keys "$base")"
-    while IFS=$'\t' read -r key value; do
-        [[ "$key" == "$3"/* ]] && iris_is_env_version "$key" || continue
-        grep -qxF -- "$key" <<< "$keys" && continue
+    while IFS=$'\t' read -r key _; do
+        is_version_of "$key" "$3" || continue
+        [ -z "$(value_of "$base_versions" "$key")" ] || continue
         bin/digest-map remove "$tmp" digests "$key" || return 1
-    done < <(table "$e" digests)
-    value="$(table "$e" labs | awk -F '\t' -v l="$2" '$1 == l { print $2 }')"
-    was="$(lab_value "$base" "$2")"
-    if [[ "$value" == "$3"/* ]] && iris_is_env_version "$value" &&
-        [[ "$was" == "$3"/* ]] && iris_is_env_version "$was"; then
-        bin/digest-map set "$tmp" labs "$2" "$was" || return 1
+    done <<< "$versions"
+    lab_env="$(value_of "$labs" "$2")"
+    base_lab_env="$(value_of "$base_labs" "$2")"
+    if is_version_of "$lab_env" "$3" && is_version_of "$base_lab_env" "$3"; then
+        bin/digest-map set "$tmp" labs "$2" "$base_lab_env" || return 1
     fi
     tr -d '\r' < "$tmp"
 }
@@ -207,8 +202,8 @@ while IFS= read -r p; do
         echo "CONTRIBUTING.md (beyond the tier table's lines for ${slugs[*]})"
     elif [[ "$pass" = "digests "* ]]; then
         read -r _ lab env <<< "$pass"
-        if was="$(katana_norm "$base" "$lab" "$env")" && now="$(katana_norm "$head" "$lab" "$env")"; then
-            [ "$was" != "$now" ] || continue
+        if base_norm="$(katana_norm "$base" "$lab" "$env")" && head_norm="$(katana_norm "$head" "$lab" "$env")"; then
+            [ "$base_norm" != "$head_norm" ] || continue
         fi
         echo "lib/katana.sh (beyond $env's new versions in the digest map and $lab's lab table line)"
     elif [ -z "$pass" ]; then

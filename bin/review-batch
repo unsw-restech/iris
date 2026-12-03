@@ -36,10 +36,11 @@ tables' text (#265, #276, #281), is all the batch knows of the map: run as
 a subprocess, it
 lists lib/katana.sh and the library copies at a commit, their entries,
 and which are authors' containers, pins each file, and answers a
-version's digest as main pins it and its pull ref, whose registry is
-IRIS_ENV_REGISTRY. A container named on the command line, --copy's, it
-judges as a one-entry map on its standard input. So the batch keeps no
-pattern for the map, an author's container or the registry. The copies
+version's digest as main pins it and IRIS's package, IRIS_ENV_REGISTRY.
+A container named on the command line, --copy's, it judges by its
+--value, as if the map gave the version that container. So the batch
+keeps no pattern for the map, an author's container or the registry,
+and writes no map text of its own. The copies
 are rewritten in
 place, not copied again, which would bring in every lib/ change since
 the copy was tested;
@@ -101,8 +102,6 @@ USAGE = ("usage: bin/review-batch [--apply <pr>:<sha>... | "
          "--copy <env>/<n> ghcr.io/<login>/iris-env@sha256:<hex>]")
 PR_FIELDS = "number,title,url,author,headRefOid,baseRefName,labels,body,mergeable"
 VERSION = re.compile(r"^[a-z0-9-]+/[1-9][0-9]*$")
-# A key or value as bin/digest-map's grammar writes it.
-WORD = re.compile(r"^[A-Za-z0-9._:/@+-]+\Z")
 PAIR = re.compile(r"^([1-9][0-9]*):([0-9a-f]{7,40})$")
 
 
@@ -171,28 +170,22 @@ def ask(question, version, at, what, fail=None):
 
 def ask_value(question, version, value):
     """bin/digest-map's answer to <question> about <version> were the digest
-    map to give it <value>, as ask answers: for a container named on the
-    command line, which no commit's map need hold yet."""
-    if not WORD.match(value):
-        # No entry the module reads, and nothing to slip a line into its map.
-        return False if question == "author" else None
-    text = ("declare -gA IRIS_ENV_DIGESTS=(\n    [%s]=%s\n)\n" % (version, value)).encode()
-    p = subprocess.run([os.path.join(ROOT, "bin", "digest-map"), question, version, "-"], input=text,
+    map to give it <value> (its --value), as ask answers: for a container
+    named on the command line, which no commit's map need hold yet. A value
+    outside the map's grammar, which the tool refuses as bad usage, has no
+    answer either."""
+    p = subprocess.run([os.path.join(ROOT, "bin", "digest-map"), question, version, "--value", value],
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     if question == "author":
         return p.returncode == 0
     return p.stdout.decode().strip() if p.returncode == 0 else None
 
 
-def registry_of(version, container):
-    """Where IRIS's package keeps <version> once main pins <container>, an
-    author's, by its digest: the registry of the pull ref bin/digest-map
-    gives that digest, read from lib/katana.sh's IRIS_ENV_REGISTRY."""
-    digest = ask_value("digest", version, container)
-    ref = digest and ask_value("ref", version, digest)
-    if not ref or not ref.endswith("@" + digest):
-        die("bin/digest-map gives %s no pull ref by its digest" % container, 2)
-    return ref[:-len(digest) - 1]
+def registry():
+    """IRIS's package, where the batch copies every author's container:
+    lib/katana.sh's IRIS_ENV_REGISTRY, as bin/digest-map registry reads
+    it."""
+    return digest_map(["registry"], "lib/katana.sh").strip()
 
 
 def run(args, cwd=ROOT, check=True):
@@ -247,7 +240,7 @@ def flags(pr, base, head):
         if base_map.get(version) == value:
             continue
         if version in head_authors:
-            out.append("%s: copy %s into %s by its digest" % (version, value, registry_of(version, value)))
+            out.append("%s: copy %s into %s by its digest" % (version, value, registry()))
         elif value == "unpublished":
             out.append("%s is unpublished: main's containers run publishes it after the merge, "
                        "and its digest is pinned on main (envs/README.md, Publishing a version)" % version)
@@ -422,7 +415,7 @@ def apply(pairs):
         copied = [p for p in rewritten if p != "lib/katana.sh"]
         if copies:
             msg = ("The review batch copies %s into %s by digest, so the digest map pins %s by its digest alone"
-                   % (", ".join("%s's container" % v for v, _ in copies), registry_of(*copies[0]),
+                   % (", ".join("%s's container" % v for v, _ in copies), registry(),
                       " and ".join("%s" % v for v, _ in copies)))
             if copied:
                 msg += ", in lib/katana.sh and %s" % " and ".join(copied)
@@ -466,7 +459,7 @@ def apply(pairs):
         print("  %d. %s" % (i, step))
     print()
     if copies:
-        print("Each copy comes before the push, since main then pins its digest in %s." % registry_of(*copies[0]))
+        print("Each copy comes before the push, since main then pins its digest in %s." % registry())
     if tested.returncode != 0:
         print("The batch changes what bin/katana-test tests, so the push needs its pass first.")
     if unpublished:
@@ -481,7 +474,7 @@ def apply(pairs):
 def require_login(version, ref):
     """Refuses, printing the login and the copy to run next, unless the
     Docker config docker reads has a login for the registry's host."""
-    host = registry_of(version, ref).split("/")[0]
+    host = registry().split("/")[0]
     folder = os.environ.get("DOCKER_CONFIG")
     path = os.path.join(folder or os.path.join(os.path.expanduser("~"), ".docker"), "config.json")
     try:
@@ -503,7 +496,7 @@ def require_login(version, ref):
 
 
 def copy(version, ref):
-    reg = registry_of(version, ref)
+    reg = registry()
     digest = ask_value("digest", version, ref)
     dst = "%s:%s" % (reg, version.replace("/", "-"))
 

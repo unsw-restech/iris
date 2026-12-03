@@ -186,6 +186,41 @@ rc=$?
 grep -q 'lib/katana.sh.*line' "$scratch/err" ||
     { echo "katana-refused: no refusal naming lib/katana.sh's line on standard error"; sed 's/^/  /' "$scratch/err"; }
 
+# A new version, as new-version's, beside a library copy in the
+# workflow's own folder that bin/digest-map refuses: not flagged, since
+# lib/katana.sh is judged alone and the copy is the workflow's own.
+make_repo copy-refused
+mkdir -p "$scratch/copy-refused/envs/ct/2" "$scratch/copy-refused/workflows/seg/lib"
+echo "numpy==2.0" > "$scratch/copy-refused/envs/ct/2/requirements.lock"
+sed -i -e 's|^    \[ct-lab\]=ct/1$|    [ct-lab]=ct/2|' \
+    -e "s|^    \\[mr/2\\]=.*|&\\n    [ct/2]=sha256:$(printf 'c%.0s' {1..64})|" \
+    "$scratch/copy-refused/lib/katana.sh"
+printf '%s\n' 'declare -gA IRIS_ENV_DIGESTS=(' "  [ct/1]=sha256:$(printf 'a%.0s' {1..64})" ')' \
+    'declare -gA IRIS_LAB_ENVS=(' ')' > "$scratch/copy-refused/workflows/seg/lib/katana.sh"
+commit copy-refused
+expect copy-refused 0
+
+# Main's lib/katana.sh refused, and the PR adding a new version: flagged,
+# with the tool's refusal of main's line on standard error, never read as
+# a map with no versions.
+make_repo base-refused
+git -C "$scratch/base-refused" checkout -q main
+sed -i "s|^    \\[mr/2\\]=\\(.*\\)|    [mr/2]=\\1 # padded|" "$scratch/base-refused/lib/katana.sh"
+commit base-refused
+git -C "$scratch/base-refused" checkout -q -B pr
+mkdir -p "$scratch/base-refused/envs/ct/2"
+echo "numpy==2.0" > "$scratch/base-refused/envs/ct/2/requirements.lock"
+echo "print(2)" > "$scratch/base-refused/workflows/seg/src/run.py"
+sed -i -e "s|^    \\[mr/2\\]=.*|&\\n    [ct/2]=sha256:$(printf 'c%.0s' {1..64})|" "$scratch/base-refused/lib/katana.sh"
+commit base-refused
+out="$(cd "$scratch/base-refused" && bin/outside-folder main 2> "$scratch/err")"
+rc=$?
+[ "$rc" = 1 ] || echo "base-refused: exit $rc, expected 1"
+[ "$out" = "lib/katana.sh (beyond ct's new versions in the digest map and ct-lab's lab table line)" ] ||
+    { echo "base-refused: printed"; echo "$out" | sed 's/^/  /'; }
+grep -q "lib/katana.sh at $(git -C "$scratch/base-refused" rev-parse --short=12 main) line" "$scratch/err" ||
+    { echo "base-refused: no refusal naming main's line on standard error"; sed 's/^/  /' "$scratch/err"; }
+
 # Shared code, the README and another lab's recipe beside the workflow:
 # each flagged, by path, in path order.
 make_repo shared
