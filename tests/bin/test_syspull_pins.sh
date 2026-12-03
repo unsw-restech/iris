@@ -73,6 +73,18 @@ git -C "$clone" rm -rq workflows/mri
 sed -i "s|^    \[microct/2\]=.*|    [microct/2]=ghcr.io/an-author/iris-env@$b|" "$clone/lib/katana.sh"
 git -C "$clone" -c user.name=t -c user.email=t@t commit -qam author
 expect 1 "microct/2, pinned by seg: published under an author's own account, ghcr.io/an-author/iris-env, so the review batch hasn't copied it into"
+# The commit's iris_is_author_env decides what is an author's container,
+# not the ghcr.io/ prefix: a ref outside its pattern is checked as a
+# digest, so the file on Katana doesn't match it.
+other="ghcr.io/an-author/not-iris@$b"
+sed -i "s|^    \[microct/2\]=.*|    [microct/2]=$other|" "$clone/lib/katana.sh"
+git -C "$clone" -c user.name=t -c user.email=t@t commit -qam "not an author's"
+expect 1 "microct/2, pinned by seg: $envs/microct/2.digest holds '$b', not $other"
+# A commit from before iris_is_author_env falls back to the prefix.
+sed -i '/^iris_is_author_env() {$/,/^}$/d' "$clone/lib/katana.sh"
+grep -q iris_is_author_env'()' "$clone/lib/katana.sh" && echo "syspull-pins: the older commit still defines iris_is_author_env"
+git -C "$clone" -c user.name=t -c user.email=t@t commit -qam "before iris_is_author_env"
+expect 1 "microct/2, pinned by seg: published under an author's own account, ghcr.io/an-author/not-iris, so the review batch hasn't copied it into"
 
 # A commit from before containers, whose lib/katana.sh has no helpers,
 # pins nothing.
