@@ -2,14 +2,11 @@
 # checks, which build scratch trees each holding a copy of bin/check, which
 # checks the tree it sits in, by every test that gives a scratch copy of
 # lib/katana.sh a digest map or a lab table of its own, and by every test
-# that copies lib/katana.sh, through katana_copy.
+# that copies lib/katana.sh, through katana_copy. The table helpers read
+# and write the tables through bin/digest-map alone (#285), so a fixture's
+# tables are written the way the module reads them.
 
-# The opening lines of lib/katana.sh's digest map and lab table, which the
-# helpers below match whole.
-_DIGEST_MAP_OPEN='declare -gA IRIS_ENV_DIGESTS=('
-_LAB_TABLE_OPEN='declare -gA IRIS_LAB_ENVS=('
-
-# This clone's digest map tool, found from here, since katana_copy may run
+# This clone's digest map tool, found from here, since the helpers may run
 # from a scratch tree that has none.
 _DIGEST_MAP_TOOL="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../../bin/digest-map")"
 
@@ -19,9 +16,8 @@ _DIGEST_MAP_TOOL="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../../bin/digest
 # always pins it. An author's pull request names its container there, and
 # a fixture copied from that as it is tests the branch's map, not main's:
 # two of tests/bin/test_check_passed.sh's pre-push cases failed on author
-# branches that way (5ff5995, then #201's ad7d228). bin/check's "tests
-# copy lib/katana.sh through katana_copy" holds every test to it. It
-# returns 1 if the copy fails, as with no digest map to pin.
+# branches that way (5ff5995, then #201's ad7d228). It returns 1 if the
+# copy fails, as with no digest map to pin.
 katana_copy() {
     local dest="$1"
     [ -d "$dest" ] && dest="${dest%/}/katana.sh"
@@ -30,139 +26,114 @@ katana_copy() {
     "$_DIGEST_MAP_TOOL" pin < lib/katana.sh > "$dest"
 }
 
-# digest_map <file> [--tools <env>/<n>] [<env>/<n>=<value>]...: replaces the
-# whole digest map (IRIS_ENV_DIGESTS) in <file>, a scratch copy of
-# lib/katana.sh, with one "    [<env>/<n>]=<value>" line per entry, in the
-# order given, and with --tools sets IRIS_TOOLS_ENV_VERSION to <env>/<n>.
-# It leaves the rest of the file alone. If an entry isn't <key>=<value>, as
-# _table_set says, or the map, its closing ")" or, with --tools, the tools
-# version line isn't there, or the file doesn't end up holding exactly what
-# was asked, it prints why, naming <file>, and returns 1, so no fixture
-# keeps the real map's versions by mistake.
+# digest_map <file> [--tools <env>/<n>] [<env>/<n>=<value>]...: sets the
+# digest map (IRIS_ENV_DIGESTS) in <file>, a scratch copy of lib/katana.sh,
+# to exactly the entries given, in the order given, and with --tools sets
+# IRIS_TOOLS_ENV_VERSION to <env>/<n>. It removes each entry the map holds
+# and sets each given, through bin/digest-map, which writes each as a
+# "    [<env>/<n>]=<value>" line, and leaves the rest of the file alone. If
+# bin/digest-map can't read <file>'s tables (a line it refuses, either
+# table missing or unclosed), an entry isn't <key>=<value> with a key and
+# value bin/digest-map takes, with --tools the tools version line isn't
+# there, or the map doesn't end up holding exactly what was asked, it
+# prints why, naming <file>, and returns 1, leaving <file> as it was, so
+# no fixture keeps the real map's versions by mistake.
 digest_map() {
     local file="$1" tools=""
     shift
     if [ "${1-}" = --tools ]; then tools="$2"; shift 2; fi
-    # Checked here as well as in _table_set, so a missing map fails before
-    # the tools line check below, as it did before #211.
-    _digest_map_open digest_map "$file" || return 1
-    if [ -n "$tools" ] && ! grep -q '^IRIS_TOOLS_ENV_VERSION=' "$file"; then
-        echo "digest_map: $file has no IRIS_TOOLS_ENV_VERSION= line to set"
-        return 1
-    fi
-    _table_set digest_map "$file" "$_DIGEST_MAP_OPEN" "digest map" "$@" || return 1
-    [ -n "$tools" ] || return 0
-    TOOLS_="$tools" awk '/^IRIS_TOOLS_ENV_VERSION=/ { print "IRIS_TOOLS_ENV_VERSION=" ENVIRON["TOOLS_"]; next } { print }' \
-        "$file" > "$file.digest-map" && mv "$file.digest-map" "$file" || return 1
-    if ! grep -qxF "IRIS_TOOLS_ENV_VERSION=$tools" "$file"; then
-        echo "digest_map: $file's tools version isn't $tools"
-        return 1
-    fi
+    _table_write digest_map "$file" digests "$tools" "$@"
 }
 
 # digest_map_add <file> <env>/<n>=<value>: adds "    [<env>/<n>]=<value>"
-# as the first line of <file>'s digest map, keeping the rest, and fails as
-# digest_map does, naming <file>, if the entry isn't <key>=<value>, the map
-# isn't there or the line didn't go in.
+# as the first entry of <file>'s digest map, keeping the rest in their
+# order, and fails as digest_map does, naming <file>; a key the map already
+# holds fails too, since the map can't hold it twice.
 digest_map_add() {
-    local file="$1" line
-    line="$(_table_entries digest_map_add "$file" "$2")" || { echo "$line"; return 1; }
-    _digest_map_open digest_map_add "$file" || return 1
-    OPEN_="$_DIGEST_MAP_OPEN" LINE_="$line" awk '{ print } $0 == ENVIRON["OPEN_"] { print ENVIRON["LINE_"] }' \
-        "$file" > "$file.digest-map" && mv "$file.digest-map" "$file" || return 1
-    # A here-string, not a pipe: grep -q stops at its first match, and a
-    # writer still holding output would then meet a closed pipe (#239).
-    if ! grep -qxF -- "$line" <<< "$(_table_lines "$file" "$_DIGEST_MAP_OPEN")"; then
-        echo "digest_map_add: $file's digest map didn't take $2"
-        return 1
-    fi
+    local file="$1" old
+    old="$(_table_entries digest_map_add "$file" digests)" || { echo "$old"; return 1; }
+    local -a entries=()
+    [ -z "$old" ] || mapfile -t entries <<< "$old"
+    _table_write digest_map_add "$file" digests "" "$2" "${entries[@]}"
 }
 
-# lab_table <file> [<lab>=<env>/<n>]...: replaces the whole lab table
-# (IRIS_LAB_ENVS) in <file>, a scratch copy of lib/katana.sh, with one
-# "    [<lab>]=<env>/<n>" line per entry, in the order given, leaving the
-# rest of the file alone. If an entry isn't <key>=<value>, as _table_set
-# says, or the table or its closing ")" isn't there, or the table doesn't
-# end up holding exactly the entries given, it prints why, naming <file>,
-# and returns 1, so no fixture keeps the real table's labs by mistake.
+# lab_table <file> [<lab>=<env>/<n>]...: sets the lab table (IRIS_LAB_ENVS)
+# in <file>, a scratch copy of lib/katana.sh, to exactly the entries given,
+# in the order given, as digest_map sets the digest map, and fails as it
+# does, naming <file>, so no fixture keeps the real table's labs by
+# mistake.
 lab_table() {
     local file="$1"
     shift
-    _table_set lab_table "$file" "$_LAB_TABLE_OPEN" "lab table" "$@"
+    _table_write lab_table "$file" labs "" "$@"
 }
 
-# _digest_map_open <caller> <file>: fails, naming <caller> and <file>,
-# unless <file> has the map's opening line and a ")" line after it.
-_digest_map_open() {
-    _table_open "$1" "$2" "$_DIGEST_MAP_OPEN" "digest map"
-}
-
-# _table_set <caller> <file> <open> <noun> [<key>=<value>]...: the core of
-# digest_map and lab_table. It replaces the lines between <file>'s <open>
-# line and the ")" line after it with one "    [<key>]=<value>" line per
-# entry, then checks the table holds exactly those lines. Each entry is
-# shaped as _table_entries says, the key bare, as lib/katana.sh writes it
-# inside its brackets. On any failure it
-# prints why, naming <caller>, <file> and, for a misshapen entry, the
-# entry, and returns 1; a misshapen entry or a missing table leaves <file>
-# unwritten.
-_table_set() {
-    local caller="$1" file="$2" open="$3" noun="$4" lines
+# _table_write <caller> <file> <table> <tools> [<key>=<value>]...: the core
+# of the helpers above. On a copy of <file> it removes every entry of
+# <table> ("digests" or "labs"), sets each entry given, in order, and, if
+# <tools> isn't empty, sets IRIS_TOOLS_ENV_VERSION to it, then checks the
+# table holds exactly the entries given and writes the copy over <file>.
+# On any failure it prints why, naming <caller>, <file> and, for an entry
+# bin/digest-map won't set, the entry, and returns 1 with <file> unwritten.
+_table_write() {
+    local caller="$1" file="$2" table="$3" tools="$4" copy="$2.table" old e key got noun
     shift 4
-    lines="$(_table_entries "$caller" "$file" "$@")" || { echo "$lines"; return 1; }
-    _table_open "$caller" "$file" "$open" "$noun" || return 1
-    OPEN_="$open" LINES_="$lines" awk '
-        in_table { if ($0 == ")") { in_table = 0; if (ENVIRON["LINES_"] != "") print ENVIRON["LINES_"]; print }; next }
-        $0 == ENVIRON["OPEN_"] { print; in_table = 1; next }
-        { print }' "$file" > "$file.table" && mv "$file.table" "$file" || return 1
-    if [ "$(_table_lines "$file" "$open")" != "$lines" ]; then
+    [ "$table" = digests ] && noun="digest map" || noun="lab table"
+    old="$(_table_entries "$caller" "$file" "$table")" || { echo "$old"; return 1; }
+    if [ -n "$tools" ] && ! grep -q '^IRIS_TOOLS_ENV_VERSION=' "$file"; then
+        echo "$caller: $file has no IRIS_TOOLS_ENV_VERSION= line to set"
+        return 1
+    fi
+    cp -p "$file" "$copy" || return 1
+    while IFS= read -r e; do
+        [ -z "$e" ] || "$_DIGEST_MAP_TOOL" remove "$copy" "$table" "${e%%=*}" || {
+            rm -f "$copy"
+            echo "$caller: bin/digest-map couldn't remove $file's ${e%%=*}"
+            return 1
+        }
+    done <<< "$old"
+    for e in "$@"; do
+        key="${e%%=*}"
+        if [ "$key" = "$e" ] || ! "$_DIGEST_MAP_TOOL" set "$copy" "$table" "$key" "${e#*=}" 2> /dev/null; then
+            rm -f "$copy"
+            echo "$caller: '$e' for $file isn't <key>=<value> with a key and value bin/digest-map sets"
+            return 1
+        fi
+    done
+    if [ -n "$tools" ]; then
+        TOOLS_="$tools" awk '/^IRIS_TOOLS_ENV_VERSION=/ { print "IRIS_TOOLS_ENV_VERSION=" ENVIRON["TOOLS_"]; next } { print }' \
+            "$copy" > "$copy.tools" && mv "$copy.tools" "$copy" || { rm -f "$copy" "$copy.tools"; return 1; }
+    fi
+    got="$(_table_entries "$caller" "$copy" "$table")" || { rm -f "$copy"; echo "$got"; return 1; }
+    if [ "$got" != "$(printf '%s\n' "$@")" ]; then
+        rm -f "$copy"
         echo "$caller: $file's $noun isn't the entries given: $*"
         return 1
     fi
+    if [ -n "$tools" ] && ! grep -qxF "IRIS_TOOLS_ENV_VERSION=$tools" "$copy"; then
+        rm -f "$copy"
+        echo "$caller: $file's tools version isn't $tools"
+        return 1
+    fi
+    mv "$copy" "$file"
 }
 
-# _table_entries <caller> <file> [<key>=<value>]...: prints one
-# "    [<key>]=<value>" line per entry, or, for the first entry that isn't
-# <key>=<value> with a non-empty <key> holding no [, ] or =, prints why,
-# naming <caller>, the entry and <file>, and returns 1.
+# _table_entries <caller> <file> <table>: <file>'s <table> entries, as
+# bin/digest-map entries lists them, one "<key>=<value>" line each in the
+# table's order, or, if bin/digest-map can't read <file>'s tables, why,
+# naming <caller> and <file>, and returns 1.
 _table_entries() {
-    local caller="$1" file="$2" e key
-    shift 2
-    for e in "$@"; do
-        key="${e%%=*}"
-        if [ "$key" = "$e" ] || [ -z "$key" ] || [[ "$key" == *[][]* ]]; then
-            echo "$caller: '$e' for $file isn't <key>=<value> with no [, ] or = in <key>"
-            return 1
-        fi
-        printf '    [%s]=%s\n' "$key" "${e#*=}"
-    done
-}
-
-# _table_open <caller> <file> <open> <noun>: fails, naming <caller>, <file>
-# and <noun>, unless <file> has the <open> line and a ")" line after it.
-_table_open() {
-    if ! grep -qxF -- "$3" "$2"; then
-        echo "$1: $2 has no '$3' line to replace"
+    local caller="$1" file="$2" table="$3" out t k v
+    # bin/digest-map prints nothing on standard output when it fails, and
+    # nothing on standard error when it doesn't.
+    if ! out="$("$_DIGEST_MAP_TOOL" entries - 2>&1 < "$file")"; then
+        echo "$caller: bin/digest-map can't read $file's tables:"
+        sed 's/^/  /' <<< "$out"
         return 1
     fi
-    # One reader of the file itself, so no writer is left holding output
-    # when the match is found (#239).
-    if ! OPEN_="$3" awk '
-        in_table && $0 == ")" { found = 1; exit }
-        $0 == ENVIRON["OPEN_"] { in_table = 1 }
-        END { exit !found }' "$2"; then
-        echo "$1: $2's $4 has no closing ) line"
-        return 1
-    fi
-}
-
-# _table_lines <file> <open>: the lines between <file>'s <open> line and the
-# ")" line after it, read in one pass of the file itself (#239).
-_table_lines() {
-    OPEN_="$2" awk '
-        in_table && $0 == ")" { exit }
-        in_table { print }
-        $0 == ENVIRON["OPEN_"] { in_table = 1 }' "$1"
+    while IFS=$'\t' read -r _ _ t k v; do
+        [ "$t" != "$table" ] || echo "$k=$v"
+    done <<< "$out"
 }
 
 # expect <pass|fail> <tree> <check name>: runs <tree>/bin/check on the
