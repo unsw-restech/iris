@@ -11,6 +11,20 @@
 # line that looks like a map line outside the map, such as the lab
 # table's, is no entry. It
 # covers lib/katana.sh's iris_is_author_env, which the tool sources.
+#
+# Then entries and pin <commit> (#277), against a small git repo holding
+# a copy of the tool and lib/katana.sh: the five-field listing of both
+# tables in lib/katana.sh and each library copy, at a commit and in the
+# working tree, where an uncommitted edit and an untracked copy count and
+# an ignored copy doesn't; --authors; "-" for standard input; pin of
+# lib/katana.sh and of a copy at a commit; a CRLF copy read as its LF self
+# and pinned with its endings kept; a commit with no lib/katana.sh and a
+# copy with no lab table (exit 3); bad usage and an unknown commit (exit
+# 2); and each refusal (exit 1) naming its file and line and showing an
+# entry's form, in either table: a padded line, a trailing comment, a
+# quoted or expanded value, a ")" after an entry, a table set before or
+# after it, a second declare, a duplicate key and an unclosed table, while
+# a blank and a comment line in a table pass.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_digest_map_tool.sh
@@ -124,3 +138,138 @@ runs mixed            empty                     2       is-author
 runs mixed            empty                     2       validate
 runs mixed            empty                     2       list --all
 runs mixed            empty                     2
+
+# entries and pin <commit>, against a small git repo: its lib/katana.sh is
+# this clone's, copied through katana_copy with a map and a lab table of
+# its own, beside a copy of the tool, which sources it.
+. tests/bin/lib.sh
+labs='declare -gA IRIS_LAB_ENVS=('
+repo="$scratch/repo"
+git init -q "$repo"
+git -C "$repo" config core.autocrlf false
+gitc() { git -C "$repo" -c user.name=t -c user.email=t@example.org "$@"; }
+echo "# no map yet" > "$repo/README.md"
+gitc add -A
+gitc commit -q -m "no map"
+before_map="$(git -C "$repo" rev-parse HEAD)"
+mkdir -p "$repo/bin" "$repo/lib" "$repo/workflows/seg/lib" "$repo/workflows/new/lib" "$repo/workflows/junk/lib"
+cp bin/digest-map "$repo/bin/"
+katana_copy "$repo/lib/" || fail "katana_copy failed"
+digest_map "$repo/lib/katana.sh" "ct/1=$a" ct/2=unpublished "ct/3=$author" || fail "digest_map failed"
+lab_table "$repo/lib/katana.sh" ct-lab=ct/2 || fail "lab_table failed"
+# A library copy holding both tables, a blank and a comment line in each.
+text "$repo/workflows/seg/lib/katana.sh" '# seg' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' ')'
+echo 'workflows/junk/' > "$repo/.gitignore"
+gitc add -A
+gitc commit -q -m "maps"
+# In the working tree only: an edit to seg's copy, an untracked copy, and
+# an ignored one, which bash would read otherwise and never counts.
+text "$repo/workflows/seg/lib/katana.sh" '# seg' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/3' ')'
+text "$repo/workflows/new/lib/katana.sh" "$open" "    [ct/1]=$a" ')' "$labs" ')'
+text "$repo/workflows/junk/lib/katana.sh" "$open" "  [ct/1]=$a" ')'
+
+# at <line>: lib/katana.sh's line number of <line>, found by grep.
+at() { command grep -nxF -- "$1" "$repo/lib/katana.sh" | cut -d: -f1; }
+lib=lib/katana.sh seg=workflows/seg/lib/katana.sh new=workflows/new/lib/katana.sh
+l1="$(at "    [ct/1]=$a")" l2="$(at '    [ct/2]=unpublished')" l3="$(at "    [ct/3]=$author")"
+ll="$(at '    [ct-lab]=ct/2')"
+printf '%s\t%s\t%s\t%s\t%s\n' \
+    $lib "$l1" digests ct/1 "$a" $lib "$l2" digests ct/2 unpublished $lib "$l3" digests ct/3 "$author" \
+    $lib "$ll" labs ct-lab ct/2 \
+    $seg 3 digests ct/1 "$a" $seg 5 digests ct/3 "$author" $seg 9 labs ct-lab ct/1 > "$scratch/head.entries"
+printf '%s\t%s\t%s\t%s\t%s\n' \
+    $lib "$l1" digests ct/1 "$a" $lib "$l2" digests ct/2 unpublished $lib "$l3" digests ct/3 "$author" \
+    $lib "$ll" labs ct-lab ct/2 \
+    $new 2 digests ct/1 "$a" \
+    $seg 3 digests ct/1 "$a" $seg 5 digests ct/3 "$author" $seg 9 labs ct-lab ct/3 > "$scratch/tree.entries"
+printf '%s\t%s\t%s\t%s\t%s\n' $lib "$l3" digests ct/3 "$author" $seg 5 digests ct/3 "$author" > "$scratch/authors.entries"
+printf '%s\t%s\t%s\t%s\t%s\n' - 3 digests ct/1 "$a" - 5 digests ct/3 "$author" - 9 labs ct-lab ct/3 > "$scratch/stdin.entries"
+sed "s|^    \[ct/3\]=$author\$|    [ct/3]=$b|" "$repo/lib/katana.sh" > "$scratch/lib.pinned"
+text "$scratch/seg.pinned" '# seg' "$open" "    [ct/1]=$a" '' "    [ct/3]=$b" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' ')'
+
+# rruns <stdin> <expected stdout> <expected status> <args>...: as runs, with
+# the repo's tool, <stdin> a file's path, and a status of 1 or 3 naming
+# nothing in particular; the caller checks stderr in $scratch/err.
+rruns() {
+    local in="$1" want="$2" status="$3" got="$scratch/got" rc
+    shift 3
+    "$repo/bin/digest-map" "$@" < "$in" > "$got" 2> "$scratch/err"
+    rc=$?
+    [ "$rc" = "$status" ] || fail "$* on $in exited $rc, not $status: $(cat "$scratch/err")"
+    cmp -s "$got" "$want" ||
+        { fail "$* on $in printed:"; od -c "$got" | sed -n 1,20p | sed 's/^/  /'; }
+}
+
+#      stdin                         expected stdout             status  args
+rruns  /dev/null                     "$scratch/head.entries"     0       entries HEAD
+rruns  /dev/null                     "$scratch/tree.entries"     0       entries
+rruns  /dev/null                     "$scratch/authors.entries"  0       entries --authors HEAD
+rruns  "$repo/$seg"                  "$scratch/stdin.entries"    0       entries -
+rruns  /dev/null                     "$scratch/lib.pinned"       0       pin HEAD
+rruns  /dev/null                     "$scratch/seg.pinned"       0       pin HEAD "$seg"
+rruns  /dev/null                     "$scratch/empty"            3       entries "$before_map"
+command grep -q "lib/katana.sh" "$scratch/err" ||
+    fail "entries at a commit with no lib/katana.sh doesn't name it: $(cat "$scratch/err")"
+rruns  /dev/null                     "$scratch/empty"            3       pin "$before_map"
+rruns  /dev/null                     "$scratch/empty"            2       entries no-such-commit
+rruns  /dev/null                     "$scratch/empty"            2       entries --all
+rruns  /dev/null                     "$scratch/empty"            2       pin HEAD a b
+
+# A CRLF copy reads as its LF self, at a commit and in the working tree,
+# and pin keeps its line endings.
+crlf "$repo/$seg" "$scratch/seg.crlf"
+cp "$scratch/seg.crlf" "$repo/$seg"
+rm "$repo/$new"
+gitc add -A
+gitc commit -q -m "crlf"
+command grep -v "	ct-lab	ct/1$" "$scratch/tree.entries" | command grep -v "^$new	" > "$scratch/crlf.entries"
+rruns  /dev/null                     "$scratch/crlf.entries"     0       entries HEAD
+rruns  /dev/null                     "$scratch/crlf.entries"     0       entries
+sed 's/$/\r/' "$scratch/seg.pinned" | sed "s|\[ct-lab\]=ct/1|[ct-lab]=ct/3|" > "$scratch/seg.crlf.pinned"
+rruns  /dev/null                     "$scratch/seg.crlf.pinned"  0       pin HEAD "$seg"
+
+# A copy with no lab table, or none at all, is a missing table, status 3,
+# naming the file.
+text "$repo/$new" "$open" "    [ct/1]=$a" ')'
+rruns  /dev/null                     "$scratch/empty"            3       entries
+command grep -qF "$new" "$scratch/err" || fail "a copy with no lab table isn't named: $(cat "$scratch/err")"
+rm "$repo/$new"
+
+# refuses <line number> <line>...: a working-tree copy holding <line>s is
+# refused, exit 1 and nothing on stdout, naming the copy and <line number>
+# and showing the form an entry takes; the repo's tree passes without it.
+refuses() {
+    local n="$1"
+    shift
+    text "$repo/$new" "$@"
+    rruns /dev/null "$scratch/empty" 1 entries
+    command grep -qF "$new line $n" "$scratch/err" ||
+        fail "refusal of line $n doesn't name '$new line $n': $(cat "$scratch/err") (copy: $*)"
+    command grep -qF '    [<' "$scratch/err" ||
+        fail "refusal of line $n doesn't show an entry's form: $(cat "$scratch/err")"
+    rm "$repo/$new"
+}
+
+refuses 2  "$open" "  [ct/1]=$a" ')' "$labs" ')'
+refuses 2  "$open" "     [ct/1]=$a" ')' "$labs" ')'
+refuses 2  "$open" "    [ct/1]=$a  # mine" ')' "$labs" ')'
+refuses 2  "$open" "    [ct/1]=\"$a\"" ')' "$labs" ')'
+refuses 2  "$open" "    [ct/1]=\$x" ')' "$labs" ')'
+refuses 2  "$open" "    [ct/1]=$a )" "$labs" ')'
+refuses 5  "$open" "    [ct/1]=$a" ')' "$labs" '  [ct-lab]=ct/1' ')'
+refuses 5  "$open" "    [ct/1]=$a" ')' "$labs" '    [ct-lab]=ct/1 # x' ')'
+refuses 4  "$open" "    [ct/1]=$a" ')' "IRIS_ENV_DIGESTS[ct/2]=$a" "$labs" ')'
+refuses 6  "$open" "    [ct/1]=$a" ')' "$labs" ')' 'IRIS_LAB_ENVS+=([x]=ct/1)'
+refuses 1  'IRIS_LAB_ENVS[x]=ct/1' "$open" "    [ct/1]=$a" ')' "$labs" ')'
+refuses 4  "$open" "    [ct/1]=$a" ')' "$open" ')' "$labs" ')'
+refuses 3  "$open" "    [ct/1]=$a" "    [ct/1]=$b" ')' "$labs" ')'
+refuses 6  "$open" ')' "$labs" '    [x]=ct/1' '' '    [x]=ct/2' ')'
+refuses 3  "$open" "    [ct/1]=$a" "$labs" ')'
+refuses 3  "$labs" ')' "$open" "    [ct/1]=$a"
+
+# An ignored copy that would be refused never counts; the tree passed above
+# with workflows/junk/lib/katana.sh's padded line in it.
+[ -f "$repo/workflows/junk/lib/katana.sh" ] || fail "the ignored copy is gone"
