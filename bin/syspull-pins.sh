@@ -24,6 +24,14 @@ declare -F iris_form_pins > /dev/null || exit 0
 declare -A pinned=()
 # pin <env>/<n> <by>: <by> pins the version.
 pin() { pinned[$1]="${pinned[$1]:+${pinned[$1]}, }$2"; }
+# author <value>: whether it is an author's container, by <commit>'s own
+# iris_is_author_env, as bin/digest-map decides it; a commit from before
+# that helper named one by its ghcr.io/ prefix.
+if declare -F iris_is_author_env > /dev/null; then
+    author() { iris_is_author_env "$1"; }
+else
+    author() { [[ "$1" == ghcr.io/* ]]; }
+fi
 
 pin "$IRIS_TOOLS_ENV_VERSION" "the researcher tools"
 while IFS= read -r f; do
@@ -45,7 +53,7 @@ for v in $(printf '%s\n' "${!pinned[@]}" | sort); do
     elif [ "$d" = unpublished ]; then
         echo "$v, pinned by ${pinned[$v]}: unpublished in $commit's digest map, so there is no container to pull."
         status=1
-    elif [[ "$d" == ghcr.io/* ]]; then
+    elif author "$d"; then
         echo "$v, pinned by ${pinned[$v]}: published under an author's own account, ${d%@*}, so the review batch hasn't copied it into $IRIS_ENV_REGISTRY."
         status=1
     elif [ ! -f "$file" ]; then
