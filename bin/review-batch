@@ -31,8 +31,9 @@ pulls into bin/envrun's cache each author's container lib/katana.sh then
 names, by the author's ref, rewrites each author's container line in
 lib/katana.sh, and in each workflow's library copy of it,
 workflows/<slug>/lib/katana.sh, to its digest alone, commits that, and runs
-bin/check there. bin/digest-map, the reader of the map's text form
-(#265, #281), is all the batch knows of the map: run as a subprocess, it
+bin/check there. bin/digest-map, the one reader and writer of the
+tables' text (#265, #276, #281), is all the batch knows of the map: run as
+a subprocess, it
 lists lib/katana.sh and the library copies at a commit, their entries,
 and which are authors' containers, pins each file, and answers a
 version's digest as main pins it and its pull ref, whose registry is

@@ -17,7 +17,7 @@ _DIGEST_MAP_TOOL="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../../bin/digest
 # a fixture copied from that as it is tests the branch's map, not main's:
 # two of tests/bin/test_check_passed.sh's pre-push cases failed on author
 # branches that way (5ff5995, then #201's ad7d228). It returns 1 if the
-# copy fails, as with no digest map to pin.
+# copy fails, as with a table missing or a line bin/digest-map refuses.
 katana_copy() {
     local dest="$1"
     [ -d "$dest" ] && dest="${dest%/}/katana.sh"

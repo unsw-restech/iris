@@ -60,7 +60,7 @@ iris/
 │   ├── check                         # Every check to pass before committing
 │   ├── check-passed                  # Record the tree a full bin/check passed on; say whether a commit's tree passed (pre-push runs it)
 │   ├── ciwait                        # Wait for a pushed commit's CI runs, check, containers or the fork's (desktop)
-│   ├── digest-map                    # Reads and rewrites the digest map's text form, which bin/outside-folder's normalisation alone reads otherwise: list its entries, or pin authors' containers by digest
+│   ├── digest-map                    # The one reader and writer of lib/katana.sh's two tables as text, the digest map and the lab table, in lib/katana.sh and every library copy, at a commit or in the working tree: lists their entries, answers a version's questions and history, sets and removes entries, and pins authors' containers by digest
 │   ├── exec-bits                     # List the scripts run by path git's index doesn't hold as 100755, untracked ones included (bin/check and pre-commit run it)
 │   ├── envpull                       # Pull the containers live forms pin onto Katana; list those nothing pins; --own pulls an author's into their own scratch (desktop)
 │   ├── envpull-dm.sh                 # envpull's side on the data mover

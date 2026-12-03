@@ -48,7 +48,7 @@ IRIS_TOOLS_ENV_VERSION=tools/1
 
 # The digest map: every environment version and its container's digest in
 # IRIS_ENV_REGISTRY, one "    [<env>/<n>]=<digest>" line each, which
-# bin/digest-map reads as text for a script that can't source it. <digest>
+# bin/digest-map reads and writes as text. <digest>
 # is sha256:<64 hex>, or "unpublished" until CI first publishes the
 # version: CI builds every unpublished version and prints the line to put
 # here instead (envs/README.md). On a workflow author's fork, CI publishes it under the
@@ -64,7 +64,8 @@ declare -gA IRIS_ENV_DIGESTS=(
 
 # The lab table: each lab, by its section id in index.html, and the
 # environment version its new workflows start on, one "    [<lab>]=<env>/<n>"
-# line each. Adding a lab is one line; labs may share an environment. A
+# line each, which bin/digest-map reads and writes as text, as it does the
+# digest map. Adding a lab is one line; labs may share an environment. A
 # workflow already in a lab keeps the version its form pins.
 declare -gA IRIS_LAB_ENVS=(
     [microct-lab]=microct/2
@@ -82,12 +83,11 @@ declare -gA IRIS_LAB_ENVS=(
 # bin/envpull-dm.sh, which runs on the data mover and can't source this
 # file, keeps its own copies of the first and last, and is told which
 # entries are authors' containers. bin/digest-map, which sources this file
-# for iris_is_author_env, reads and rewrites the digest map's text form: a
-# script that needs a map as text, at a commit, in a library copy or pinned
-# by digest as main pins it, pipes it through that tool (#265), and one
-# that needs only the current map sources this file. The one exception is
-# bin/outside-folder's katana_norm, which drops a branch's new versions'
-# map lines from the whole file to compare the rest.
+# for iris_is_author_env and iris_env_ref, is the one reader and writer of
+# both tables as text (#265, #276): a script that needs them as text, at a
+# commit, in a library copy, pinned by digest as main pins it or edited,
+# asks that tool, and one that needs only the current map sources this
+# file.
 IRIS_AUTHOR_ENV='^ghcr\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?/iris-env@sha256:[0-9a-f]{64}$'
 iris_is_env_version() { [[ "$1" =~ ^[a-z0-9-]+/[1-9][0-9]*$ ]]; }
 iris_is_author_env() {
