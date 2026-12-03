@@ -7,8 +7,13 @@
 # padded past a pipe's buffer, the helpers still pass and print nothing on
 # stderr (#239). Then lab_table, which shares their core, on the lab
 # table: exactly the entries given, and failing, naming the file, with no
-# table or no closing ")"; and all three refusing an entry not shaped
-# <key>=<value> with no [, ] or = in <key>, naming it and the file (#211).
+# table or no closing ")"; all three refusing an entry not shaped
+# <key>=<value> with no [, ] or = in <key>, naming it and the file (#211);
+# and all three failing, naming the file and leaving it as it was, on a
+# line bin/digest-map refuses, since they write through it (#285). Last,
+# katana_copy: an author's container written as its digest alone, every
+# other line kept (from the katana copies test, which went with bin/check's
+# rule that tests use it, #285).
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_digest_map.sh
@@ -61,6 +66,19 @@ grep -vx ')' lib/katana.sh > "$f"
 out="$(digest_map "$f" ct/1=unpublished 2>&1)" && fail "passed on a map with no closing )"
 grep -qF -- "$f" <<< "$out" || fail "unclosed-map failure doesn't name the file: $out"
 
+# A line bin/digest-map refuses, in either table: every helper fails,
+# naming the file, and leaves it as it was, since the helpers write the
+# tables through bin/digest-map, as it reads them (#285).
+katana_copy "$f"
+sed -i 's/^    \[microct-lab\]=/      [microct-lab]=/' "$f"
+cp "$f" "$f.before"
+out="$(digest_map "$f" ct/1=unpublished 2>&1)" && fail "passed on a padded lab table line"
+grep -qF -- "$f" <<< "$out" || fail "padded-line failure doesn't name the file: $out"
+cmp -s "$f" "$f.before" || fail "changed the file while refusing a padded lab table line"
+out="$(digest_map_add "$f" ct/9=unpublished 2>&1)" && fail "digest_map_add passed on a padded lab table line"
+out="$(lab_table "$f" ct-lab=ct/1 2>&1)" && fail "lab_table passed on a padded lab table line"
+cmp -s "$f" "$f.before" || fail "changed the file while refusing a padded lab table line"
+
 # No tools version line, with --tools: fails, naming the file.
 grep -v '^IRIS_TOOLS_ENV_VERSION=' lib/katana.sh > "$f"
 out="$(digest_map "$f" --tools ct/1 ct/1=unpublished 2>&1)" && fail "passed on a file with no tools version line"
@@ -78,12 +96,15 @@ out="$(digest_map_add "$f" ct/9=unpublished 2>&1)" || fail "digest_map_add refus
 # still unknown). The trap below reproduces that every time: the padded
 # copy holds far more than a pipe's buffer inside the map and after its
 # ")", so a helper whose reader stops at its first match always leaves its
-# writer blocked on a closed pipe, rather than only now and then.
-# padded <file>: lib/katana.sh with 4,000 extra map entries and 4,000
-# comment lines after the map's ")".
+# writer blocked on a closed pipe, rather than only now and then. The
+# padding inside the map is comment lines, which bin/digest-map reads as
+# no entry, so the helpers, which write the map an entry at a time through
+# it (#285), have no 4,000 entries to remove.
+# padded <file>: lib/katana.sh with 4,000 comment lines inside the map and
+# 4,000 after its ")".
 padded() {
     awk '{ print }
-        $0 == "declare -gA IRIS_ENV_DIGESTS=(" { for (i = 0; i < 4000; i++) printf "    [pad/%d]=unpublished\n", i; in_map = 1 }
+        $0 == "declare -gA IRIS_ENV_DIGESTS=(" { for (i = 0; i < 4000; i++) printf "    # padding line %d, in the digest map\n", i; in_map = 1 }
         in_map && $0 == ")" { for (i = 0; i < 4000; i++) printf "# padding line %d, past the digest map\n", i; in_map = 0 }' \
         lib/katana.sh > "$1"
 }
@@ -99,9 +120,6 @@ sigpipe_ignored() {
     return "$rc"
 }
 padded "$f"
-sigpipe_ignored _digest_map_open _digest_map_open test "$f" ||
-    fail "_digest_map_open refused a padded lib/katana.sh with SIGPIPE ignored: $out"
-padded "$f"
 sigpipe_ignored digest_map_add digest_map_add "$f" ct/9=unpublished ||
     fail "digest_map_add refused a padded lib/katana.sh with SIGPIPE ignored: $out"
 padded "$f"
@@ -109,10 +127,10 @@ sigpipe_ignored digest_map digest_map "$f" "ct/1=$a" ||
     fail "digest_map refused a padded lib/katana.sh with SIGPIPE ignored: $out"
 padded "$f"
 grep -vx ')' "$f" > "$f.open" && mv "$f.open" "$f"
-sigpipe_ignored "_digest_map_open on an unclosed map" _digest_map_open test "$f" &&
-    fail "_digest_map_open passed on a padded map with no closing )"
-[ "$out" = "test: $f's digest map has no closing ) line" ] ||
-    fail "_digest_map_open's unclosed-map failure with SIGPIPE ignored isn't its message: $out"
+sigpipe_ignored "digest_map on an unclosed map" digest_map "$f" "ct/1=$a" &&
+    fail "digest_map passed on a padded map with no closing )"
+grep -qF -- "$f" <<< "$out" && grep -qF 'no closing ) line' <<< "$out" ||
+    fail "digest_map's unclosed-map failure with SIGPIPE ignored doesn't name the file and the missing ): $out"
 
 # lab_table: the lab table ends up holding exactly the entries given, in
 # order, the digest map untouched; it fails, naming the file, with no
@@ -159,3 +177,31 @@ refuses lab_table "[ct-lab]=ct/1"
 refuses lab_table "ct-lab]=ct/1"
 refuses lab_table ct-lab
 refuses lab_table "[mri-lab]=mr/2" ct-lab=ct/1
+
+# katana_copy, from a tree whose lib/katana.sh names an author's container,
+# the org's own package in full and a plain digest: an author's container
+# is written as its digest alone, every other line kept, and a folder as
+# the destination gets katana.sh in it.
+h=$(printf 'c%.0s' {1..64})
+tree="$scratch/branch"
+mkdir -p "$tree/lib" "$tree/out"
+katana_copy "$tree/lib/katana.sh" || exit 1
+digest_map "$tree/lib/katana.sh" "ct/1=sha256:$h" "ct/2=ghcr.io/alice-lab/iris-env@sha256:$h" \
+    "ct/3=ghcr.io/unsw-restech/iris-env@sha256:$h" ct/4=unpublished || exit 1
+(cd "$tree" && katana_copy out/file.sh && katana_copy out) || fail "katana_copy failed"
+want="$(sed 's|^    \[ct/2\]=ghcr.io/alice-lab/iris-env@|    [ct/2]=|' "$tree/lib/katana.sh")"
+for g in "$tree/out/file.sh" "$tree/out/katana.sh"; do
+    [ "$(cat "$g" 2> /dev/null)" = "$want" ] || { fail "katana_copy: ${g##*/} isn't lib/katana.sh with ct/2 as its digest alone:"; diff <(echo "$want") "$g" | sed 's/^/  /'; }
+done
+grep -qx "    \[ct/3\]=ghcr.io/unsw-restech/iris-env@sha256:$h" "$tree/out/katana.sh" || fail "katana_copy rewrote the org's own package"
+[ "$(stat -c %a "$tree/out/katana.sh")" = "$(stat -c %a "$tree/lib/katana.sh")" ] || fail "katana_copy didn't keep lib/katana.sh's mode"
+
+# Only the digest map is rewritten, so a line shaped like one in the lab
+# table is kept, and so is a last line with no newline, as bin/digest-map
+# pin keeps them.
+lab_table "$tree/lib/katana.sh" "ct-lab=ghcr.io/alice-lab/iris-env@sha256:$h" || exit 1
+printf '%s' '# the last line' >> "$tree/lib/katana.sh"
+(cd "$tree" && katana_copy out/tail.sh) || fail "katana_copy failed on a last line with no newline"
+grep -qx "    \[ct-lab\]=ghcr.io/alice-lab/iris-env@sha256:$h" "$tree/out/tail.sh" || fail "katana_copy rewrote a line outside the digest map"
+[ "$(tail -c 15 "$tree/out/tail.sh" | od -c)" = "$(printf '%s' '# the last line' | od -c)" ] ||
+    fail "katana_copy changed the last line or gave it a newline"
