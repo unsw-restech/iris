@@ -7,7 +7,8 @@
 # throwaway origin holds each PR's head as refs/pull/<n>/head. The listing
 # shows each ready PR with its diff and what it flags, ends with the one
 # --apply line for the batch, and changes nothing: no merge, no push, no
-# container copy, no branch or worktree. --apply merges the batch into a
+# container copy, no branch or worktree, and reports bin/digest-map's
+# refusal of a library copy's line, read at the PR's head. --apply merges the batch into a
 # branch and worktree of its own, writes an author's container line as its
 # digest alone, in lib/katana.sh and in a workflow's library copy, having
 # first pulled an author's container into bin/envrun's cache by the
@@ -251,10 +252,20 @@ copy_only 14 "$b64"
 pr14=$(git -C "$src" rev-parse HEAD)
 copy_only 15 "$a64"
 pr15=$(git -C "$src" rev-parse HEAD)
+
+# PR 16: seg's library copy with its ct/1 line padded, which
+# bin/digest-map refuses, lib/katana.sh as main has it.
+git -C "$src" checkout -q -b pr16 main
+"$src/bin/libcopy" seg > /dev/null || exit 1
+sed -i 's|^    \[ct/1\]=|  &|' "$src/workflows/seg/lib/katana.sh"
+pad16=$(grep -n '^      \[ct/1\]=' "$src/workflows/seg/lib/katana.sh" | cut -d: -f1)
+[ -n "$pad16" ] || { echo "review-batch fixture: #16's copy has no padded ct/1 line"; exit 1; }
+commit "seg's library copy, padded"
+pr16=$(git -C "$src" rev-parse HEAD)
 git -C "$src" checkout -q main
 
 git clone -q --bare "$src" "$fake/origin.git"
-for n in 7 9 12 14 15; do git -C "$src" push -q "$fake/origin.git" "pr$n:refs/pull/$n/head"; done
+for n in 7 9 12 14 15 16; do git -C "$src" push -q "$fake/origin.git" "pr$n:refs/pull/$n/head"; done
 git clone -q "$fake/origin.git" "$clone"
 
 # pr <number> <head> <title> <login> <mergeable> [<label>...]: one PR as
@@ -326,6 +337,16 @@ run
 has "error connecting" gh-down
 show
 rm "$fake/gh-down"
+
+# A library copy whose line bin/digest-map refuses: the listing reads the
+# copies through it and reports its refusal, naming the copy, the commit
+# and the line.
+printf '[%s]\n' "$(pr 16 "$pr16" "seg's library copy" seg-lab MERGEABLE ready)" > "$fake/prs.json"
+run
+[ "$rc" = 1 ] || fail "review-batch refused: exit $rc, expected 1"
+has "digest-map: workflows/seg/lib/katana.sh at ${pr16:0:12} line $pad16: isn't a digest map entry as bash reads it" refused
+has "bin/digest-map couldn't read the digest map in #16's lib/katana.sh and its library copies (above)" refused
+show
 
 # Usage errors exit 2 before anything runs.
 for args in "--apply" "--apply 7" "--apply 7:zz" "--apply 7:abc1234;x" "bogus" \
