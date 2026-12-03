@@ -241,3 +241,7 @@ _Avoid_: Common library, core
 **Library copy**:
 A workflow's own copy of the job side, kept in its folder and taken from one recorded commit. Its owner updates it only by choice, with a new proof.
 _Avoid_: Vendored library, fork
+
+**Remote side**:
+A script a desktop tool sends over `ssh` to `bash -s` on Katana or the data mover, such as `bin/syspull-pins.sh`. Its own text is the desktop's, but a tool it runs from a clone's working tree is the one that clone has checked out, which for `bin/syspull`'s check is the system clone's last deploy. So it can call only what that checkout already holds, and a file it reads at a commit (`git show <commit>:<file>`) must be one it can source or parse itself: a remote side that calls a tool's new command would refuse the deploy that brings it (spec #276's #284).
+_Avoid_: Remote script, Katana half

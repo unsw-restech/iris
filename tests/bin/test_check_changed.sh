@@ -4,7 +4,9 @@
 # in a scratch site tree: the tests it runs and the names it gives them,
 # its shellcheck of changed scripts only, every rule over the tree, a
 # check name it lacks, no pass recorded for .githooks/pre-push, and a
-# change every test covers sent to a full run.
+# change every test covers sent to a full run; and a full bin/check on a
+# tree a full run already passed, which runs the rules alone and records
+# its pass, and core.hooksPath held to .githooks.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_check_changed.sh
@@ -304,6 +306,36 @@ changed
 ran_fail "root-absolute links"
 grep -qxF "tests/bin tests run: none" <<< "$out" || fail "--changed $case: no 'tests/bin tests run: none' line: $(tail -n3 <<< "$out")"
 git -C "$site" checkout -q -- guide/index.html
+
+# A full run on a tree a full run passed runs the rules over the tree and
+# no slow check: test_boom.sh, which always fails, stays quiet, while the
+# untracked file's rule, which reads what the tree doesn't hold, still runs.
+full() { out="$(cd "$site" && env -u GITHUB_EVENT_NAME PATH="$scratch/path:$PATH" bin/check "$@" 2>&1)"; code=$?; }
+case="a full run on a passed tree"
+(cd "$site" && bin/check-passed --record "$(bin/tracked-tree)")
+full
+[ "$code" = 0 ] || fail "$case: exit $code: $out"
+grep -qF "A full run already passed on tree" <<< "$out" || fail "$case: no line saying the tree passed before: $out"
+! grep -q "^FAIL: " <<< "$out" || fail "$case: ran a slow check: $out"
+[ "$(tail -n1 <<< "$out")" = "All checks passed." ] || fail "$case: last line: $(tail -n1 <<< "$out")"
+[ "$(grep -c "^$(cd "$site" && bin/tracked-tree) " "$(git -C "$site" rev-parse --path-format=absolute --git-common-dir)/iris/check-passed")" = 2 ] ||
+    fail "$case: the pass isn't recorded again"
+echo 'stray' > "$site/stray.txt"
+full
+[ "$code" = 1 ] || fail "$case, an untracked file: exit $code, not 1"
+grep -qxF "FAIL: untracked file the checks can't see (git add -N it)" <<< "$out" || fail "$case, an untracked file: its rule didn't run: $out"
+! grep -qxF "FAIL: boom test" <<< "$out" || fail "$case, an untracked file: ran a slow check"
+rm "$site/stray.txt"
+
+case="core.hooksPath"
+git -C "$site" config core.hooksPath "$site/.githooks"
+full "core.hooksPath"
+[ "$code" = 1 ] || fail "$case: an absolute path: exit $code, not 1"
+grep -qF "run: git config core.hooksPath .githooks" <<< "$out" || fail "$case: an absolute path: no fix named: $out"
+git -C "$site" config core.hooksPath .githooks
+full "core.hooksPath"
+[ "$code" = 0 ] || fail "$case: .githooks: exit $code: $out"
+git -C "$site" config --unset core.hooksPath
 
 case="a check name bin/check lacks"
 printf '#!/bin/bash\nprintf "file\\tnotes.md\\ncheck\\tno such check\\n"\n' > "$site/bin/check-changed"

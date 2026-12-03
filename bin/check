@@ -29,7 +29,11 @@
 # Neither records a pass: commit on a full run.
 #
 # A full run that passes records the tree it checked for .githooks/pre-push
-# (bin/check-passed says why).
+# (bin/check-passed says why). A full run on a tree a full run already
+# passed runs the rules over the tree alone, as --changed runs them, and
+# skips every slow check, since the same files give the same result; it
+# says so first, and records its pass like any full run.
+#   bin/check --again   a full run that skips nothing
 #
 # The Python tests, lib/tests once and then each workflow's tests/, run on
 # CPU in containers through bin/envrun, whose header says how it pulls
@@ -44,8 +48,9 @@
 # and are not run here: see AGENTS.md.
 
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
-[ $# -le 1 ] || { echo "usage: bin/check [<text> | --changed]; quote a name with spaces" >&2; exit 2; }
-only="${1-}"
+[ $# -le 1 ] || { echo "usage: bin/check [<text> | --changed | --again]; quote a name with spaces" >&2; exit 2; }
+only="${1-}" again=""
+[ "$only" != --again ] || { only="" again=1; }
 # With --changed, the slow checks to run and the changed files, from
 # bin/check-changed, which the test loop and shellcheck_all read. Every
 # other check is a rule over the tree, the rendered-form tests' Ruby
@@ -94,15 +99,30 @@ failed=0
 failures=()
 # The tree this run checks, taken before any check reads a file.
 start_tree="$(bin/tracked-tree 2> /dev/null)"
+# A full run on a tree a full run already passed: the rules over the tree
+# alone, which read what the tree doesn't hold (commit messages, untracked
+# files, git's config) and take seconds. A ticket's branch that passed and
+# merged into an unmoved integration branch holds the tree it passed on:
+# six of spec #276's nine integration-branch runs, about 40 minutes, were
+# such repeats, and merges waited behind them. bin/check-passed takes the
+# tree's id as it takes a commit's.
+repeat=""
+if [ -z "$only" ] && [ -z "$again" ] && [ -n "$start_tree" ] && bin/check-passed "$start_tree"; then
+    repeat=1
+    echo "A full run already passed on tree ${start_tree:0:7}, so this run checks the rules over the tree and skips the slow checks; bin/check --again runs every check."
+fi
 ran=0
 # With --changed, the tests/bin tests run, by name, for its last lines.
 tests_run=()
 
 # Whether the check named $1 is selected by the <text> argument, or with
-# --changed is a rule over the tree or a slow check bin/check-changed listed.
+# --changed is a rule over the tree or a slow check bin/check-changed listed,
+# or on a repeat is a rule over the tree.
 wants() {
     if [ -n "$changed_mode" ]; then
         [ -z "${slow[$1]-}" ] || [ -n "${wanted[$1]-}" ]
+    elif [ -n "$repeat" ]; then
+        [ -z "${slow[$1]-}" ]
     else
         [[ "$1" == *"$only"* ]]
     fi
@@ -229,6 +249,18 @@ check "dead placeholder cards" grep -n 'href="#"' index.html
 # git add -N <file> adds it with nothing staged, and every check sees it.
 # plan.md is never committed, so .gitignore keeps it out.
 check "untracked file the checks can't see (git add -N it)" git ls-files --others --exclude-standard
+
+# Each checkout runs its own hooks, which call its own tools. An absolute
+# core.hooksPath sends every worktree to one clone's hooks, which still
+# call the worktree's tools: spec #276's push to main from its worktree met
+# the main clone's old pre-push calling the branch's new bin/digest-map,
+# which had dropped the command it called. Unset, as in CI, passes.
+hooks_path() {
+    local p
+    p="$(git config --get core.hooksPath)" || return 0
+    [ "$p" = .githooks ] || echo "core.hooksPath is $p, so a worktree runs another checkout's hooks; run: git config core.hooksPath .githooks"
+}
+check "core.hooksPath is .githooks" hooks_path
 
 check "pre-transfer repo URL" grep -rn 'github\.com/PatrickTung/iris\|https://patricktung\.github\.io/iris' . --exclude-dir=.git --exclude-dir=_archive --exclude=AGENTS.md --exclude=check
 # patricktung-unsw is also a workflow author's account, so a digest map
