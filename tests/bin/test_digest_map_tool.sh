@@ -27,13 +27,18 @@
 #
 # Then author, digest and ref (#278), each with an author's container and
 # the org's, an unpublished version and one not in the map, and history
-# over commits adding and publishing versions, a padded line refused.
+# over commits adding and publishing versions, a commit whose
+# lib/katana.sh holds no map adding nothing, a padded line refused.
 #
 # Then set and remove (#279), on a file in place and on standard input: an
 # existing key and a new one in either table, an absent key removed as a
 # no-op, each on LF, CRLF and a last line with no newline, every other
 # byte kept; a refused file refused alike and left untouched; the table
-# written missing (exit 3), the other not needed; and bad usage (exit 2).
+# written missing (exit 3), the other not needed; bad usage (exit 2); and
+# a write in place keeping the file's mode and leaving nothing beside it.
+#
+# Then the questions' --value, registry, and entries' --file and --table,
+# --file reading its file alone.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_digest_map_tool.sh
@@ -342,6 +347,27 @@ rruns  /dev/null      "$scratch/empty"          2       history no-such-commit
 rruns  /dev/null      "$scratch/empty"          2       history HEAD extra
 # History from a commit with no lib/katana.sh is empty.
 rruns  /dev/null      "$scratch/empty"          0       history "$before_map"
+# A commit whose lib/katana.sh holds no map adds nothing, and the history
+# goes on past it: a repo of its own, its first commit lib/katana.sh with
+# the map's lines dropped, its second the map back.
+nomap="$scratch/nomap"
+git init -q "$nomap"
+git -C "$nomap" config core.autocrlf false
+mkdir -p "$nomap/bin" "$nomap/lib"
+cp bin/digest-map "$nomap/bin/"
+sed '/^declare -gA IRIS_ENV_DIGESTS=($/,/^)$/d' "$repo/lib/katana.sh" > "$nomap/lib/katana.sh"
+command grep -qxF "$open" "$nomap/lib/katana.sh" && fail "the no-map fixture still holds a map"
+git -C "$nomap" add -A
+git -C "$nomap" -c user.name=t -c user.email=t@example.org commit -q -m "no map"
+cp "$repo/lib/katana.sh" "$nomap/lib/katana.sh"
+git -C "$nomap" -c user.name=t -c user.email=t@example.org commit -q -am "map"
+mapped="$(git -C "$nomap" rev-parse HEAD)"
+printf '%s\t%s\t%s\n' ct/1 "$mapped" "$a" ct/2 "$mapped" "$c" ct/3 "$mapped" "$author" \
+    ct/4 "$mapped" "$c" ct/5 "$mapped" "$author" > "$scratch/history.nomap"
+"$nomap/bin/digest-map" history > "$scratch/got" 2> "$scratch/err" ||
+    fail "history past a commit with no map exited $?: $(cat "$scratch/err")"
+cmp -s "$scratch/got" "$scratch/history.nomap" ||
+    { fail "history past a commit with no map printed:"; sed 's/^/  /' "$scratch/got"; }
 
 # A padded line, which bash reads, can't count as ct/6's first appearance:
 # the commit holding it is refused, naming the commit and the line.
@@ -466,3 +492,66 @@ untouched w   2  set FILE digests ct/1
 untouched w   2  remove FILE digests ct/1 "$b"
 untouched w   2  remove FILE digests
 rruns /dev/null "$scratch/empty" 2 set "$scratch/no-such-file" digests ct/1 "$b"
+
+# A write in place goes to a file beside <file> renamed over it, so a
+# write killed halfway leaves <file> whole: <file> keeps its mode, and
+# nothing else is left in its folder.
+mkdir "$scratch/beside"
+cp "$scratch/w" "$scratch/beside/w"
+chmod 640 "$scratch/beside/w"
+bin/digest-map set "$scratch/beside/w" digests ct/1 "$b" 2> "$scratch/err" || fail "set in place failed: $(cat "$scratch/err")"
+cmp -s "$scratch/beside/w" "$scratch/w.d-set" || fail "set in place wrote another file"
+[ "$(stat -c %a "$scratch/beside/w")" = 640 ] || fail "set in place made the file's mode $(stat -c %a "$scratch/beside/w")"
+[ "$(ls -A "$scratch/beside")" = w ] || fail "set in place left beside the file: $(ls -A "$scratch/beside")"
+
+# --value <value> (the review's S1): author, digest and ref answer as if
+# lib/katana.sh's map gave the version <value>, for a container named on
+# the command line, which no map need hold yet; a value outside the
+# grammar is bad usage.
+#      stdin          expected stdout           status  args
+rruns  /dev/null      "$scratch/empty"          0       author ct/7 --value "$author"
+rruns  /dev/null      "$scratch/empty"          4       author ct/7 --value "$a"
+rruns  /dev/null      "$scratch/empty"          4       author ct/7 --value unpublished
+rruns  /dev/null      "$scratch/b.out"          0       digest ct/7 --value "$author"
+rruns  /dev/null      "$scratch/a.out"          0       digest ct/7 --value "$a"
+rruns  /dev/null      "$scratch/empty"          4       digest ct/7 --value unpublished
+says "ct/7 is not published yet"
+rruns  /dev/null      "$scratch/author.out"     0       ref ct/7 --value "$author"
+rruns  /dev/null      "$scratch/org-ref.out"    0       ref ct/1 --value "$a"
+rruns  /dev/null      "$scratch/empty"          2       author ct/7 --value "\"$author\""
+rruns  /dev/null      "$scratch/empty"          2       author ct/7 --value "$author x"
+rruns  /dev/null      "$scratch/empty"          2       author ct/7 --value
+rruns  /dev/null      "$scratch/empty"          2       author ct/7 --value "$author" HEAD
+
+# registry (S8): IRIS_ENV_REGISTRY, where IRIS's package keeps every
+# version, as lib/katana.sh defines it.
+printf '%s\n' "${org_ref%@*}" > "$scratch/registry.out"
+rruns  /dev/null      "$scratch/registry.out"   0       registry
+rruns  /dev/null      "$scratch/empty"          2       registry HEAD
+
+# --file <file> and --table <table> (S5, P3): entries of <file> alone,
+# lib/katana.sh or a library copy, and of <table> alone. --file reads
+# that file alone, so a copy it would refuse doesn't matter; a commit
+# without <file> is a missing table, exit 3.
+command grep -P '^lib/katana.sh\t[0-9]+\tdigests\t' "$scratch/head.entries" > "$scratch/lib-digests.entries"
+command grep -P '^workflows/seg/lib/katana.sh\t[0-9]+\tlabs\t' "$scratch/crlf.entries" > "$scratch/seg-labs.entries"
+command grep -P '^lib/katana.sh\t' "$scratch/head.entries" > "$scratch/lib.entries"
+git -C "$repo" show "$maps:lib/katana.sh" > "$scratch/lib.maps"
+cp "$repo/lib/katana.sh" "$scratch/lib.now"
+cp "$scratch/lib.maps" "$repo/lib/katana.sh"
+text "$repo/$new" "$open" "  [ct/1]=$a" ')' "$labs" ')'
+#      stdin          expected stdout                 status  args
+rruns  /dev/null      "$scratch/lib-digests.entries"  0       entries --file lib/katana.sh --table digests "$maps"
+rruns  /dev/null      "$scratch/lib-digests.entries"  0       entries --table digests --file lib/katana.sh "$maps"
+rruns  /dev/null      "$scratch/seg-labs.entries"     0       entries --table labs --file "$seg" HEAD
+rruns  /dev/null      "$scratch/lib.entries"          0       entries --file lib/katana.sh
+rruns  /dev/null      "$scratch/empty"                1       entries --table digests
+says "$new line 2"
+rruns  /dev/null      "$scratch/empty"                3       entries --file workflows/none/lib/katana.sh HEAD
+says "workflows/none/lib/katana.sh"
+rruns  /dev/null      "$scratch/empty"                2       entries --file README.md HEAD
+rruns  /dev/null      "$scratch/empty"                2       entries --file lib/katana.sh -
+rruns  /dev/null      "$scratch/empty"                2       entries --table maps HEAD
+rruns  /dev/null      "$scratch/empty"                2       entries --file
+rm "$repo/$new"
+cp "$scratch/lib.now" "$repo/lib/katana.sh"

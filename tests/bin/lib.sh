@@ -76,46 +76,48 @@ lab_table() {
 # On any failure it prints why, naming <caller>, <file> and, for an entry
 # bin/digest-map won't set, the entry, and returns 1 with <file> unwritten.
 _table_write() {
-    local caller="$1" file="$2" table="$3" tools="$4" copy="$2.table" old e key got noun
+    local caller="$1" file="$2" table="$3" tools="$4" copy="$2.table" old
     shift 4
-    [ "$table" = digests ] && noun="digest map" || noun="lab table"
     old="$(_table_entries "$caller" "$file" "$table")" || { echo "$old"; return 1; }
     if [ -n "$tools" ] && ! grep -q '^IRIS_TOOLS_ENV_VERSION=' "$file"; then
         echo "$caller: $file has no IRIS_TOOLS_ENV_VERSION= line to set"
         return 1
     fi
     cp -p "$file" "$copy" || return 1
+    if ! _table_build "$caller" "$file" "$copy" "$table" "$tools" "$old" "$@"; then
+        rm -f "$copy" "$copy.tools"
+        return 1
+    fi
+    mv "$copy" "$file"
+}
+
+# _table_build <caller> <file> <copy> <table> <tools> <old> [<key>=<value>]...:
+# _table_write's edits, on <copy> of <file>, whose <table> holds <old>'s
+# "<key>=<value>" lines; on any failure it prints why, as _table_write
+# says, and returns 1, leaving <copy> for _table_write to remove.
+_table_build() {
+    local caller="$1" file="$2" copy="$3" table="$4" tools="$5" old="$6" e key got noun
+    shift 6
+    [ "$table" = digests ] && noun="digest map" || noun="lab table"
     while IFS= read -r e; do
-        [ -z "$e" ] || "$_DIGEST_MAP_TOOL" remove "$copy" "$table" "${e%%=*}" || {
-            rm -f "$copy"
-            echo "$caller: bin/digest-map couldn't remove $file's ${e%%=*}"
-            return 1
-        }
+        [ -z "$e" ] || "$_DIGEST_MAP_TOOL" remove "$copy" "$table" "${e%%=*}" ||
+            { echo "$caller: bin/digest-map couldn't remove $file's ${e%%=*}"; return 1; }
     done <<< "$old"
     for e in "$@"; do
         key="${e%%=*}"
         if [ "$key" = "$e" ] || ! "$_DIGEST_MAP_TOOL" set "$copy" "$table" "$key" "${e#*=}" 2> /dev/null; then
-            rm -f "$copy"
             echo "$caller: '$e' for $file isn't <key>=<value> with a key and value bin/digest-map sets"
             return 1
         fi
     done
     if [ -n "$tools" ]; then
         TOOLS_="$tools" awk '/^IRIS_TOOLS_ENV_VERSION=/ { print "IRIS_TOOLS_ENV_VERSION=" ENVIRON["TOOLS_"]; next } { print }' \
-            "$copy" > "$copy.tools" && mv "$copy.tools" "$copy" || { rm -f "$copy" "$copy.tools"; return 1; }
+            "$copy" > "$copy.tools" && mv "$copy.tools" "$copy" || return 1
     fi
-    got="$(_table_entries "$caller" "$copy" "$table")" || { rm -f "$copy"; echo "$got"; return 1; }
-    if [ "$got" != "$(printf '%s\n' "$@")" ]; then
-        rm -f "$copy"
-        echo "$caller: $file's $noun isn't the entries given: $*"
-        return 1
-    fi
-    if [ -n "$tools" ] && ! grep -qxF "IRIS_TOOLS_ENV_VERSION=$tools" "$copy"; then
-        rm -f "$copy"
-        echo "$caller: $file's tools version isn't $tools"
-        return 1
-    fi
-    mv "$copy" "$file"
+    got="$(_table_entries "$caller" "$copy" "$table")" || { echo "$got"; return 1; }
+    [ "$got" = "$(printf '%s\n' "$@")" ] || { echo "$caller: $file's $noun isn't the entries given: $*"; return 1; }
+    [ -z "$tools" ] || grep -qxF "IRIS_TOOLS_ENV_VERSION=$tools" "$copy" ||
+        { echo "$caller: $file's tools version isn't $tools"; return 1; }
 }
 
 # _table_entries <caller> <file> <table>: <file>'s <table> entries, as
@@ -123,16 +125,17 @@ _table_write() {
 # table's order, or, if bin/digest-map can't read <file>'s tables, why,
 # naming <caller> and <file>, and returns 1.
 _table_entries() {
-    local caller="$1" file="$2" table="$3" out t k v
+    local caller="$1" file="$2" table="$3" out k v
     # bin/digest-map prints nothing on standard output when it fails, and
     # nothing on standard error when it doesn't.
-    if ! out="$("$_DIGEST_MAP_TOOL" entries - 2>&1 < "$file")"; then
+    if ! out="$("$_DIGEST_MAP_TOOL" entries --table "$table" - 2>&1 < "$file")"; then
         echo "$caller: bin/digest-map can't read $file's tables:"
         sed 's/^/  /' <<< "$out"
         return 1
     fi
-    while IFS=$'\t' read -r _ _ t k v; do
-        [ "$t" != "$table" ] || echo "$k=$v"
+    [ -n "$out" ] || return 0
+    while IFS=$'\t' read -r _ _ _ k v; do
+        echo "$k=$v"
     done <<< "$out"
 }
 
