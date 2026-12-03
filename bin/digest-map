@@ -1,5 +1,5 @@
 #!/bin/bash
-# The reader of lib/katana.sh's two tables as text (#265, #276): the
+# The reader and writer of lib/katana.sh's two tables as text (#265, #276): the
 # digest map, IRIS_ENV_DIGESTS, and the lab table, IRIS_LAB_ENVS, in
 # lib/katana.sh and every library copy, workflows/<slug>/lib/katana.sh. A
 # script that needs only the current map sources lib/katana.sh instead.
@@ -61,6 +61,30 @@
 #       rather than counted; a commit with no lib/katana.sh or no map adds
 #       nothing.
 #
+# The tables' one writer (#279), for tests/bin/lib.sh's table helpers and
+# bin/outside-folder's katana_norm:
+#   bin/digest-map set <file> <table> <key> <value>
+#       Sets <key> to <value> in <table>, "digests" or "labs": rewrites the
+#       key's line as "    [<key>]=<value>" where the table has it, or
+#       else adds that line as the table's last, before its ")", with the
+#       ")" line's ending (\r\n on a CRLF file).
+#   bin/digest-map remove <file> <table> <key>
+#       Drops <key>'s line from <table>; a key the table lacks changes
+#       nothing and exits 0.
+#   <file> is any file's path, relative to the current folder, not the
+#   repo's (a scratch copy of lib/katana.sh, a library copy), written in
+#   place, keeping its mode, with nothing on standard output; or "-", the
+#   file read from standard input and written to standard output. Every
+#   other byte is kept, each line's own ending and a last line with no
+#   newline included, as pin keeps them. <key> and <value> are each one or
+#   more of A-Z a-z 0-9 . _ : / @ + -, the grammar's own; neither judges a
+#   value, which is bin/check's. Both read the whole file by the grammar
+#   below and refuse what entries refuses, with its messages naming <file>
+#   ("standard input" for "-"), exit 1; a missing <table> exits 3, while
+#   the other table may be missing; bad usage, a table, key or value
+#   outside the grammar or an unreadable <file> exits 2. On any non-zero
+#   status <file> is left as it was and standard output is empty.
+#
 # The repo is the one this tool sits in, whatever the current folder, and
 # the tool sources that repo's working-tree lib/katana.sh, carriage
 # returns stripped, for iris_is_author_env and IRIS_ENV_REGISTRY, so the
@@ -82,7 +106,8 @@
 # is valid, a digest well formed or a lab in index.html: that is
 # bin/check's.
 #
-# Exit statuses, for entries and pin <commit> alike; a non-zero status
+# Exit statuses, for entries and pin <commit> alike (set and remove as
+# their own lines above say); a non-zero status
 # prints nothing on standard output:
 #   0  read every file
 #   1  refused a line: one message a line on standard error, each naming
@@ -108,7 +133,7 @@
 # closing ")", exits 1 too.
 
 usage() {
-    echo "usage: bin/digest-map entries [--authors] [<commit> | -] | bin/digest-map pin <commit> [<file>] | bin/digest-map list [--authors] | bin/digest-map pin  (the last two read standard input)" >&2
+    echo "usage: bin/digest-map entries [--authors] [<commit> | -] | bin/digest-map pin <commit> [<file>] | bin/digest-map set <file> <table> <key> <value> | bin/digest-map remove <file> <table> <key> | bin/digest-map list [--authors] | bin/digest-map pin  (the last two read standard input)" >&2
     echo "       bin/digest-map author|digest|ref <env>/<n> [<commit> | -] | bin/digest-map history [<commit>]" >&2
     exit 2
 }
@@ -183,7 +208,7 @@ out="" refused="" missing=""
 # refused and missing; <mode> is entries, authors or pin.
 parse() {
     local file="$1" where="$2" mode="$3"
-    local line bare cr nl=$'\n' n=0 table="" key value text=""
+    local line bare cr nl=$'\n' n=0 table="" key value text="" written="" drop=""
     local -A opened=() seen=()
     refuse() { refused+="digest-map: $where line $n: $1"$'\n'; }
     while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
@@ -195,6 +220,9 @@ parse() {
         elif [ -z "$table" ] && [ "$bare" = "${OPEN[labs]}" ] && [ -z "${opened[labs]-}" ]; then
             table=labs opened[labs]=$n
         elif [ -n "$table" ] && [ "$bare" = ")" ]; then
+            # set adds a key its table lacks as the table's last line.
+            [ "$mode" != set ] || [ "$table" != "$W_TABLE" ] || [ -n "$written" ] ||
+                text+="    [$W_KEY]=$W_VALUE$cr"$'\n'
             table=""
         elif [ -z "$table" ] && [[ "$bare" =~ $SETS ]]; then
             refuse "sets a table outside it, \"$bare\"; write each entry inside its table, on its own line, as '${FORM[digests]}' in the digest map or '${FORM[labs]}' in the lab table"
@@ -209,23 +237,32 @@ parse() {
                     pin) [ "$table" = digests ] && iris_is_author_env "$value" && line="    [$key]=${value#*@}$cr" ;;
                     authors) [ "$table" = digests ] && iris_is_author_env "$value" &&
                         out+="$file"$'\t'"$n"$'\t'"$table"$'\t'"$key"$'\t'"$value"$'\n' ;;
+                    set | remove)
+                        if [ "$table" = "$W_TABLE" ] && [ "$key" = "$W_KEY" ]; then
+                            written=$n
+                            [ "$mode" = set ] && line="    [$key]=$W_VALUE$cr" || drop=yes
+                        fi ;;
                     *) out+="$file"$'\t'"$n"$'\t'"$table"$'\t'"$key"$'\t'"$value"$'\n' ;;
                 esac
             fi
         elif [ -n "$table" ] && ! [[ "$bare" =~ $NONE ]]; then
             refuse "isn't a ${NOUN[$table]} entry as bash reads it, \"$bare\"; write it '${FORM[$table]}', four spaces and nothing after the value"
         fi
-        [ "$mode" != pin ] || text+="$line$nl"
+        case "$mode" in
+            pin | set | remove) [ -n "$drop" ] || text+="$line$nl"; drop="" ;;
+        esac
     done
     if [ -n "$table" ]; then
         n="${opened[$table]}"
         refuse "opens the ${NOUN[$table]}, which has no closing ) line; end it with a line holding ) alone, each entry before it as '${FORM[$table]}'"
     fi
     for table in digests labs; do
+        # set and remove need only the table they write.
+        case "$mode" in set | remove) [ "$table" = "$W_TABLE" ] || continue ;; esac
         [ -n "${opened[$table]-}" ] ||
             missing+="digest-map: $where has no ${NOUN[$table]}, no \"${OPEN[$table]}\" line"$'\n'
     done
-    [ "$mode" != pin ] || out+="$text"
+    case "$mode" in pin | set | remove) out+="$text" ;; esac
 }
 
 # finish: prints what was read, or the refusals or missing tables and exits
@@ -263,7 +300,7 @@ case "$*" in
     *) mode="" ;;
 esac
 case "$1" in
-    entries | pin) ;;
+    entries | pin | set | remove) ;;
     author | digest | ref | history) ;;
     list) [ -n "$mode" ] || usage ;;
     *) usage ;;
@@ -355,6 +392,30 @@ case "$1" in
         finish
         exit ;;
 esac
+
+# set and remove (#279): parse rewrites the file's text as it reads it.
+if [ "$1" = set ] || [ "$1" = remove ]; then
+    op="$1"
+    [ "$op" = set ] && args=5 || args=4
+    [ $# -eq "$args" ] || usage
+    file="$2" W_TABLE="$3" W_KEY="$4" W_VALUE="${5-}"
+    case "$W_TABLE" in digests | labs) ;; *) usage ;; esac
+    word='^[A-Za-z0-9._:/@+-]+$'
+    [[ "$W_KEY" =~ $word ]] || usage
+    [ "$op" = remove ] || [[ "$W_VALUE" =~ $word ]] || usage
+    if [ "$file" = - ]; then
+        parse - "standard input" "$op"
+        finish
+        exit
+    fi
+    [ -f "$file" ] && [ -r "$file" ] || { echo "digest-map: $file is no file to read" >&2; exit 2; }
+    parse "$file" "$file" "$op" < "$file"
+    # finish exits, printing why, on a refusal or a missing table.
+    finish > /dev/null
+    # Written over the file, which keeps its mode.
+    printf '%s' "$out" > "$file" || exit 2
+    exit
+fi
 
 if [ "$1" = pin ]; then
     [ $# -le 3 ] || usage
