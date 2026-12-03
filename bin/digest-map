@@ -3,8 +3,8 @@
 # digest map, IRIS_ENV_DIGESTS, and the lab table, IRIS_LAB_ENVS, in
 # lib/katana.sh and every library copy, workflows/<slug>/lib/katana.sh. A
 # script that needs only the current map sources lib/katana.sh instead.
-# bin/outside-folder's katana_norm still reads the tables otherwise, until
-# #283 moves it here.
+# bin/outside-folder's katana_norm reads and edits them through it too
+# (#283).
 #
 #   bin/digest-map entries [--authors] [<commit> | -]
 #       One entry a line, five tab-separated fields:

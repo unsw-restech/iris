@@ -168,6 +168,24 @@ for c in "s|^    \\[mr/2\\]=.*|&\\n    [mr/3]=unpublished|" \
     rm -rf "$scratch/katana-other"
 done
 
+# A new version's line bin/digest-map refuses, here with a trailing
+# comment: flagged once, with the tool's refusal on standard error, since
+# the tables are read through it.
+make_repo katana-refused
+mkdir -p "$scratch/katana-refused/envs/ct/2"
+echo "print(2)" > "$scratch/katana-refused/workflows/seg/src/run.py"
+sed -i -e 's|^    \[ct-lab\]=ct/1$|    [ct-lab]=ct/2|' \
+    -e "s|^    \\[mr/2\\]=.*|&\\n    [ct/2]=sha256:$(printf 'c%.0s' {1..64}) # new|" \
+    "$scratch/katana-refused/lib/katana.sh"
+commit katana-refused
+out="$(cd "$scratch/katana-refused" && bin/outside-folder main 2> "$scratch/err")"
+rc=$?
+[ "$rc" = 1 ] || echo "katana-refused: exit $rc, expected 1"
+[ "$out" = "lib/katana.sh (beyond ct's new versions in the digest map and ct-lab's lab table line)" ] ||
+    { echo "katana-refused: printed"; echo "$out" | sed 's/^/  /'; }
+grep -q 'lib/katana.sh.*line' "$scratch/err" ||
+    { echo "katana-refused: no refusal naming lib/katana.sh's line on standard error"; sed 's/^/  /' "$scratch/err"; }
+
 # Shared code, the README and another lab's recipe beside the workflow:
 # each flagged, by path, in path order.
 make_repo shared
