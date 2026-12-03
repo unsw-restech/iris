@@ -25,6 +25,12 @@
 # quoted or expanded value, a ")" after an entry, a table set before or
 # after it, a second declare, a duplicate key and an unclosed table, while
 # a blank and a comment line in a table pass.
+#
+# Then set and remove (#279), on a file in place and on standard input: an
+# existing key and a new one in either table, an absent key removed as a
+# no-op, each on LF, CRLF and a last line with no newline, every other
+# byte kept; a refused file refused alike and left untouched; the table
+# written missing (exit 3), the other not needed; and bad usage (exit 2).
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_digest_map_tool.sh
@@ -273,3 +279,119 @@ refuses 3  "$labs" ')' "$open" "    [ct/1]=$a"
 # An ignored copy that would be refused never counts; the tree passed above
 # with workflows/junk/lib/katana.sh's padded line in it.
 [ -f "$repo/workflows/junk/lib/katana.sh" ] || fail "the ignored copy is gone"
+
+# set and remove (#279), on a file in place and on standard input: an
+# existing key and a new one in each table, a key absent from the table
+# removed as a no-op, CRLF lines kept CRLF and a last line with no newline
+# kept so; a file entries would refuse refused alike, untouched; the table
+# written missing (exit 3); and bad usage (exit 2).
+# The file both tables' writes start from, with a blank and a comment line,
+# and what each write makes of it.
+text "$scratch/w" '# w' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' ')'
+text "$scratch/w.d-set" '# w' "$open" "    [ct/1]=$b" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' ')'
+text "$scratch/w.d-new" '# w' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" '    [ct/4]=unpublished' ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' ')'
+text "$scratch/w.d-rm" '# w' "$open" "    [ct/1]=$a" '' ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' ')'
+text "$scratch/w.l-set" '# w' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/3' ')'
+text "$scratch/w.l-new" '# w' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' '    [ct-lab]=ct/1' '    [mri-lab]=mr/2' ')'
+text "$scratch/w.l-rm" '# w' "$open" "    [ct/1]=$a" '' "    [ct/3]=$author" ')' \
+    "$labs" '    # a comment' ')'
+for f in w w.d-set w.d-new w.d-rm w.l-set w.l-new w.l-rm; do
+    crlf "$scratch/$f" "$scratch/$f.crlf"
+    chop "$scratch/$f" "$scratch/$f.end"
+    chop "$scratch/$f.crlf" "$scratch/$f.crlf.end"
+done
+
+# edits <input> <expected> <args>...: bin/digest-map <args>, with FILE
+# standing for the file, writes <expected> over a copy of <input> in place,
+# printing nothing, and, with FILE as "-", prints <expected> from <input>
+# on standard input; both exit 0.
+edits() {
+    local name="$1" in="$scratch/$1" want="$scratch/$2" copy="$scratch/edit" got="$scratch/got" rc arg
+    local -a args=() piped=()
+    shift 2
+    for arg in "$@"; do
+        [ "$arg" = FILE ] && { args+=("$copy"); piped+=(-); continue; }
+        args+=("$arg") piped+=("$arg")
+    done
+    cp "$in" "$copy"
+    bin/digest-map "${args[@]}" > "$got" 2> "$scratch/err"
+    rc=$?
+    [ "$rc" = 0 ] || fail "$* on $name in place exited $rc: $(cat "$scratch/err")"
+    [ ! -s "$got" ] || fail "$* on $name in place printed: $(cat "$got")"
+    cmp -s "$copy" "$want" || { fail "$* on $name in place wrote:"; od -c "$copy" | sed 's/^/  /'; }
+    bin/digest-map "${piped[@]}" < "$in" > "$got" 2> "$scratch/err"
+    rc=$?
+    [ "$rc" = 0 ] || fail "$* on $name's standard input exited $rc: $(cat "$scratch/err")"
+    cmp -s "$got" "$want" || { fail "$* on $name's standard input printed:"; od -c "$got" | sed 's/^/  /'; }
+}
+
+for s in "" .crlf .end .crlf.end; do
+    edits w$s  w.d-set$s  set FILE digests ct/1 "$b"
+    edits w$s  w.d-new$s  set FILE digests ct/4 unpublished
+    edits w$s  w.d-rm$s   remove FILE digests ct/3
+    edits w$s  w.l-set$s  set FILE labs ct-lab ct/3
+    edits w$s  w.l-new$s  set FILE labs mri-lab mr/2
+    edits w$s  w.l-rm$s   remove FILE labs ct-lab
+    edits w$s  w$s        remove FILE digests ct/9
+    edits w$s  w$s        remove FILE labs ct/1
+    edits w$s  w$s        set FILE digests ct/1 "$a"
+done
+
+# untouched <input> <status> <args>...: as edits, but exits <status>, with
+# FILE in place left as <input> and nothing printed either way; a refusal
+# (1) names the file and the line, a missing table (3) the file.
+untouched() {
+    local in="$scratch/$1" status="$2" copy="$scratch/edit" got="$scratch/got" rc arg
+    local -a args=() piped=()
+    shift 2
+    for arg in "$@"; do
+        [ "$arg" = FILE ] && { args+=("$copy"); piped+=(-); continue; }
+        args+=("$arg") piped+=("$arg")
+    done
+    cp "$in" "$copy"
+    bin/digest-map "${args[@]}" > "$got" 2> "$scratch/err"
+    rc=$?
+    [ "$rc" = "$status" ] || fail "$* on ${in##*/} in place exited $rc, not $status: $(cat "$scratch/err")"
+    [ ! -s "$got" ] || fail "$* on ${in##*/} in place printed: $(cat "$got")"
+    cmp -s "$copy" "$in" || fail "$* on ${in##*/} in place changed the file"
+    case "$status" in
+        1) command grep -qF "$copy line " "$scratch/err" || fail "$* on ${in##*/} doesn't name its file and line: $(cat "$scratch/err")" ;;
+        3) command grep -qF "$copy" "$scratch/err" || fail "$* on ${in##*/} doesn't name its file: $(cat "$scratch/err")" ;;
+    esac
+    bin/digest-map "${piped[@]}" < "$in" > "$got" 2> "$scratch/err"
+    rc=$?
+    [ "$rc" = "$status" ] || fail "$* on ${in##*/}'s standard input exited $rc, not $status: $(cat "$scratch/err")"
+    [ ! -s "$got" ] || fail "$* on ${in##*/}'s standard input printed: $(cat "$got")"
+}
+
+# Refused as entries refuses them, whichever table is written.
+text "$scratch/w.padded" "$open" "  [ct/1]=$a" ')' "$labs" ')'
+text "$scratch/w.twice" "$open" ')' "$labs" '    [x]=ct/1' '    [x]=ct/2' ')'
+text "$scratch/w.after" "$open" ')' "$labs" ')' 'IRIS_LAB_ENVS[x]=ct/1'
+text "$scratch/w.unclosed" "$labs" ')' "$open" "    [ct/1]=$a"
+for f in w.padded w.twice w.after w.unclosed; do
+    untouched "$f"    1  set FILE digests ct/1 "$b"
+    untouched "$f"    1  remove FILE labs x
+done
+# The table written is missing; the other one isn't needed.
+text "$scratch/w.no-labs" "$open" "    [ct/1]=$a" ')'
+text "$scratch/w.no-labs.set" "$open" "    [ct/1]=$b" ')'
+untouched w.no-labs   3  set FILE labs ct-lab ct/1
+untouched w.no-labs   3  remove FILE labs ct-lab
+edits     w.no-labs   w.no-labs.set  set FILE digests ct/1 "$b"
+# Bad usage: a table, key or value outside the grammar, an argument too
+# many or too few, or no such file.
+untouched w   2  set FILE maps ct/1 "$b"
+untouched w   2  set FILE digests 'ct 1' "$b"
+untouched w   2  set FILE digests ct/1 "\"$b\""
+untouched w   2  set FILE digests ct/1 ''
+untouched w   2  set FILE digests ct/1
+untouched w   2  remove FILE digests ct/1 "$b"
+untouched w   2  remove FILE digests
+rruns /dev/null "$scratch/empty" 2 set "$scratch/no-such-file" digests ct/1 "$b"

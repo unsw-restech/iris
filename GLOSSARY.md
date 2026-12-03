@@ -151,11 +151,11 @@ One fixed build of an environment, named `<env>/<n>` after the lab it was first 
 _Avoid_: Tag, release, image version
 
 **Digest map**:
-The one list that ties each environment version to the exact container it means, by digest, or marks it unpublished until it is published. A version a workflow author's fork published names its container in the author's own account until the review batch copies it into IRIS's.
+The one list that ties each environment version to the exact container it means, by digest, or marks it unpublished until it is published. A version a workflow author's fork published names its container in the author's own account until the review batch copies it into IRIS's. Any script reading or writing it as text, rather than sourcing `lib/katana.sh`, does so through `bin/digest-map`.
 _Avoid_: Lock, pin file
 
 **Lab table**:
-The one list of labs and the environment version each lab's new workflows start on. Labs may share a version, and each lab's entry moves only when the maintainer moves that lab.
+The one list of labs and the environment version each lab's new workflows start on. Labs may share a version, and each lab's entry moves only when the maintainer moves that lab. Any script reading or writing it as text, rather than sourcing `lib/katana.sh`, does so through `bin/digest-map`.
 _Avoid_: Lab map, lab config
 
 **Container file**:
