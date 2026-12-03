@@ -235,12 +235,17 @@ check "pre-transfer repo URL" grep -rn 'github\.com/PatrickTung/iris\|https://pa
 # line, in lib/katana.sh or a workflow's library copy of it, naming its
 # own container, whole, which an author's pull request pins until the
 # review batch copies it, passes (#201); pre-push refuses one in
-# lib/katana.sh on main, and #256 has it refuse one in a copy too. Any
-# other mention fails, except in AGENTS.md, this file and the rule's own
-# test, which name the account to describe it.
+# lib/katana.sh on main, and #256 has it refuse one in a copy too. The
+# lines passed are exactly those bin/digest-map entries --authors lists,
+# by file and line (#282); while the tool refuses a line, it lists none.
+# Any other mention fails, except in AGENTS.md, this file and the rule's
+# own test, which name the account to describe it.
 stale_account() {
+    local authors
+    authors=$(bin/digest-map entries --authors 2>/dev/null | cut -f1,2 | sed 's|^|./|; s|\t|:|; s|$|:|')
     grep -rn 'patricktung-unsw\|ares-pages' . --exclude-dir=.git --exclude=AGENTS.md --exclude=check --exclude=test_stale_account.sh |
-        grep -vE '^\./(workflows/[a-z0-9-]+/)?lib/katana\.sh:[0-9]+:    \[[a-z0-9-]+/[0-9]+\]=ghcr\.io/patricktung-unsw/iris-env@sha256:[0-9a-f]{64}$' || true
+        awk 'NR == FNR { if ($0 != "") exempt[$0] = 1; next }
+            { split($0, f, ":"); if (!((f[1] ":" f[2] ":") in exempt)) print }' <(printf '%s\n' "$authors") - || true
 }
 check "stale account or old repo" stale_account
 check "wrong WorkflowHub project; ours is 472" grep -rn 'workflowhub.eu/projects/24' . --include=*.html
@@ -392,10 +397,11 @@ check "Katana constants match lib/katana.sh" katana_constants
 # is <env>/<n>, counting up from 1, with its lock in envs/<env>/<n>/, and
 # every lock there is in the map; each digest is sha256:<64 hex>, an
 # author's container ghcr.io/<login>/iris-env@sha256:<64 hex> (#138), or
-# "unpublished" until CI first publishes it. bin/digest-map reads the map
-# in lib/katana.sh and each library copy, and lists each entry as bash
-# reads it, since an entry the tool can't read is one pre-push's author
-# check never sees (#274). Each lab in the table is a lab section of
+# "unpublished" until CI first publishes it. Its entries are bin/digest-map
+# entries' (#282), which reads lib/katana.sh and every library copy and
+# refuses each line bash would read otherwise, so a refusal fails here with
+# the tool's message, naming the file and line; the values it judges are
+# lib/katana.sh's. Each lab in the table is a lab section of
 # index.html, starting on a version in the map. The researcher tools'
 # IRIS_TOOLS_ENV_VERSION and every form's IRIS_ENV_VERSION are in the map,
 # published or not: a job stops with one line when its container file is
@@ -406,32 +412,33 @@ check "Katana constants match lib/katana.sh" katana_constants
 # Dockerfile.
 # tests/bin/test_env_versions.sh runs it on fixture trees.
 env_versions() {
-    local v n prev lab f labs vs
+    local v n prev lab f labs vs entries file table key value
+    local -A map=() lab_envs=()
+    # Sourced for IRIS_TOOLS_ENV_VERSION and the helpers alone; the tables'
+    # entries come from bin/digest-map.
     # shellcheck source=lib/katana.sh
     . <(tr -d '\r' < lib/katana.sh) || return
-    in_map() { [ -n "$1" ] && [ -n "${IRIS_ENV_DIGESTS[$1]+x}" ]; }
-    local -A listed=()
-    local lv lval listing
-    for f in workflows/*/lib/katana.sh; do
-        [ -f "$f" ] || continue
-        listing=$(bin/digest-map list < "$f" 2>&1) || echo "$f: ${listing#digest-map: standard input }"
-    done
-    if listing=$(bin/digest-map list < lib/katana.sh 2>&1); then
-        while IFS=$'\t' read -r lv lval; do listed[$lv]="$lval"; done <<< "$listing"
-    else
-        echo "lib/katana.sh: ${listing#digest-map: standard input }"
+    if ! entries=$(bin/digest-map entries 2>&1); then
+        sed 's/^digest-map: //' <<< "$entries"
+        return
     fi
-    mapfile -t vs < <(printf '%s\n' "${!IRIS_ENV_DIGESTS[@]}" | sort)
+    while IFS=$'\t' read -r file _ table key value; do
+        [ "$file" = lib/katana.sh ] || continue
+        case "$table" in
+            digests) map[$key]="$value" ;;
+            labs) lab_envs[$key]="$value" ;;
+        esac
+    done <<< "$entries"
+    in_map() { [ -n "$1" ] && [ -n "${map[$1]+x}" ]; }
+    mapfile -t vs < <(printf '%s\n' "${!map[@]}" | sort)
     for v in "${vs[@]}"; do
         [ -n "$v" ] || continue
-        [ -z "${!listed[*]}" ] || [ "${listed[$v]-}" = "${IRIS_ENV_DIGESTS[$v]}" ] ||
-            echo "lib/katana.sh: bash reads $v as ${IRIS_ENV_DIGESTS[$v]}, but bin/digest-map lists ${listed[$v]:-no $v}; give $v one line, '    [$v]=<value>', inside the map (#274)"
         if ! iris_is_env_version "$v"; then
             echo "lib/katana.sh: $v is not <env>/<n>, with <n> counting from 1"
             continue
         fi
-        iris_is_env_digest "${IRIS_ENV_DIGESTS[$v]}" ||
-            echo "lib/katana.sh: $v's digest is ${IRIS_ENV_DIGESTS[$v]}; give sha256:<64 hex> alone, an author's ghcr.io/<login>/iris-env@sha256:<64 hex>, or unpublished until CI publishes it"
+        iris_is_env_digest "${map[$v]}" ||
+            echo "lib/katana.sh: $v's digest is ${map[$v]}; give sha256:<64 hex> alone, an author's ghcr.io/<login>/iris-env@sha256:<64 hex>, or unpublished until CI publishes it"
         f="envs/$v/requirements.lock"
         [ -f "$f" ] || { echo "$f: missing, but lib/katana.sh's digest map has $v"; continue; }
         n="${v##*/}"
@@ -445,10 +452,10 @@ env_versions() {
         in_map "$v" || echo "$f: $v is not in lib/katana.sh's digest map; add it as [$v]=unpublished"
     done
     labs=$(tr -d '\r' 2>/dev/null < index.html | sed -nE 's/.*class="lab"[^>]* id="([^"]+)".*/\1/p')
-    for lab in $(printf '%s\n' "${!IRIS_LAB_ENVS[@]}" | sort); do
+    for lab in $(printf '%s\n' "${!lab_envs[@]}" | sort); do
         grep -qxF -- "$lab" <<< "$labs" || echo "lib/katana.sh: the lab table's $lab is no lab section's id in index.html"
-        in_map "${IRIS_LAB_ENVS[$lab]}" ||
-            echo "lib/katana.sh: the lab table starts $lab on ${IRIS_LAB_ENVS[$lab]}, which isn't in the digest map"
+        in_map "${lab_envs[$lab]}" ||
+            echo "lib/katana.sh: the lab table starts $lab on ${lab_envs[$lab]}, which isn't in the digest map"
     done
     in_map "$IRIS_TOOLS_ENV_VERSION" ||
         echo "lib/katana.sh: IRIS_TOOLS_ENV_VERSION is ${IRIS_TOOLS_ENV_VERSION:-unset}, which isn't in the digest map"
@@ -481,7 +488,10 @@ env_version_notes() {
 # repo holds the recipe of every container a cited run ran in. A version is
 # published from the first commit that gives it a digest-map value other
 # than unpublished, an author's ghcr.io/<login>/iris-env@sha256:... included,
-# since their fork's CI built it from that file. Frozen from that commit are
+# since their fork's CI built it from that file; that commit is
+# bin/digest-map history's answer, which refuses a line bash would read
+# otherwise in any commit, so a padded line fails here with the tool's
+# message rather than counting (#282). Frozen from that commit are
 # its own Dockerfile, envs/<env>/<n>/Dockerfile beside its lock, and the one
 # envs/build-kind.sh names for it in that commit's tree, which for a fresh
 # version without its own is an earlier version's, published or not. When
@@ -494,8 +504,8 @@ env_version_notes() {
 # publishing one; CI checks out every commit (fetch-depth: 0).
 # tests/bin/test_env_versions.sh runs it on fixture trees.
 published_dockerfiles() {
-    local v c value since f tree built own
-    local -A frozen
+    local v c value since f tree built own history
+    local -A frozen published=()
     # shellcheck source=lib/katana.sh
     . <(tr -d '\r' < lib/katana.sh) 2>/dev/null || return 0
     git rev-parse -q --verify HEAD > /dev/null || return 0
@@ -504,13 +514,18 @@ published_dockerfiles() {
         echo "a shallow clone can't show when each version was published; fetch full history (git fetch --unshallow)"
         return
     fi
+    # Each version's publishing commit: its first line in bin/digest-map
+    # history whose value isn't unpublished.
+    if ! history=$(bin/digest-map history 2>&1); then
+        sed 's/^digest-map: //' <<< "$history"
+        return
+    fi
+    while IFS=$'\t' read -r v c value; do
+        [ -n "$v" ] && [ "$value" != unpublished ] && [ -z "${published[$v]-}" ] && published[$v]="$c"
+    done <<< "$history"
     for v in $(printf '%s\n' "${!IRIS_ENV_DIGESTS[@]}" | sort); do
         iris_is_env_version "$v" || continue
-        since=""
-        for c in $(git log --reverse --format=%H -G "^ *\[$v\]=" -- lib/katana.sh); do
-            value="$(env_digest_at "$c" "$v")"
-            if [ -n "$value" ] && [ "$value" != unpublished ]; then since="$c"; break; fi
-        done
+        since="${published[$v]-}"
         [ -n "$since" ] || continue
         # Each frozen file, with the route its failure names.
         frozen=(["envs/$v/Dockerfile"]="$own")
@@ -528,15 +543,6 @@ published_dockerfiles() {
                 echo "$f: changed since $(git rev-parse --short "$since") published $v; ${frozen[$f]}"
         done
     done
-}
-# env_digest_at <commit> <env>/<n>: the version's digest-map value at
-# <commit>, read by sourcing lib/katana.sh as it was then, which only sets
-# constants; empty if it isn't in that map.
-env_digest_at() {
-    ( unset IRIS_ENV_DIGESTS
-      # shellcheck source=lib/katana.sh
-      . <(git show "$1:lib/katana.sh" 2>/dev/null | tr -d '\r') 2>/dev/null
-      printf '%s' "${IRIS_ENV_DIGESTS[$2]-}" )
 }
 # dockerfile_recipe: a Dockerfile on stdin without its comment and blank lines.
 dockerfile_recipe() { tr -d '\r' | sed -E '/^[[:space:]]*(#|$)/d'; }

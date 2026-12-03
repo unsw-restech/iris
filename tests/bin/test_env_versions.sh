@@ -7,7 +7,10 @@
 # layer and any other, or one carrying its own Dockerfile, fresh from the
 # nearest Dockerfile, and bin/check notes why. Also its check that a
 # published version's Dockerfile, and the one it was built from,
-# envs/next.Dockerfile for a layer, is unchanged, comments aside. Prints
+# envs/next.Dockerfile for a layer, is unchanged, comments aside. Both take
+# the tables from bin/digest-map, entries and history, and report its
+# refusals; which lines it refuses is tests/bin/test_digest_map_tool.sh's.
+# Prints
 # each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_env_versions.sh
@@ -117,23 +120,26 @@ expect fail "$scratch/author-upper" "$name"
 make_tree org-in-full
 edit org-in-full lib/katana.sh "s|\[microct/1\]=unpublished|[microct/1]=ghcr.io/unsw-restech/iris-env@$digest|"
 expect fail "$scratch/org-in-full" "$name"
-# A map line bash reads but bin/digest-map can't, so pre-push's author
-# check and the review batch's pin would pass it by (#274): padded, or with
-# a trailing comment.
-make_tree author-padded
-add_version author-padded microct/2 "ghcr.io/an-author/iris-env@$digest" 'numpy==2.3.0' 'xarray==2025.6.1'
-edit author-padded lib/katana.sh 's|^    \[microct/2\]|  [microct/2]|'
-expect fail "$scratch/author-padded" "$name"
-make_tree author-comment
-add_version author-comment microct/2 "ghcr.io/an-author/iris-env@$digest" 'numpy==2.3.0' 'xarray==2025.6.1'
-edit author-comment lib/katana.sh 's|^\(    \[microct/2\]=.*\)$|\1  # mine|'
-expect fail "$scratch/author-comment" "$name"
-# A library copy's map is read the same way, since pre-push reads each.
+# The rule takes its entries, in lib/katana.sh and every library copy, from
+# bin/digest-map entries, so it fails on a line the tool refuses, with the
+# tool's message naming the file and line; which lines it refuses is
+# tests/bin/test_digest_map_tool.sh's. A copy git ignores is no copy.
 make_tree copy-padded
 mkdir -p "$scratch/copy-padded/workflows/seg/lib"
 cp "$scratch/copy-padded/lib/katana.sh" "$scratch/copy-padded/workflows/seg/lib/katana.sh"
 edit copy-padded workflows/seg/lib/katana.sh 's|^    \[microct/1\]|  [microct/1]|'
 expect fail "$scratch/copy-padded" "$name"
+padded_line="$(grep -n '^  \[microct/1\]' "$scratch/copy-padded/workflows/seg/lib/katana.sh" | cut -d: -f1)"
+out="$("$scratch/copy-padded/bin/check" "$name" 2>&1)"
+grep -qF "workflows/seg/lib/katana.sh line $padded_line:" <<< "$out" ||
+    { echo "copy-padded: the failure doesn't name the copy's line $padded_line"; echo "$out" | sed 's/^/  /'; }
+make_tree copy-ignored
+mkdir -p "$scratch/copy-ignored/workflows/junk/lib"
+cp "$scratch/copy-ignored/lib/katana.sh" "$scratch/copy-ignored/workflows/junk/lib/katana.sh"
+sed -i 's|^    \[microct/1\]|  [microct/1]|' "$scratch/copy-ignored/workflows/junk/lib/katana.sh"
+printf '%s\n' 'workflows/junk/' > "$scratch/copy-ignored/.gitignore"
+git -C "$scratch/copy-ignored" add -A
+expect pass "$scratch/copy-ignored" "$name"
 
 # Versions are <env>/<n> counting from 1, each with its recipe in envs/.
 make_tree bad-name
@@ -299,6 +305,20 @@ frozen_tree author-edit "ghcr.io/an-author/iris-env@$digest"
 edit author-edit envs/microct/1/Dockerfile 's/libgl1/libgl1 libegl1/'
 frozen_commit author-edit "Add libegl1"
 expect fail "$scratch/author-edit" "$freeze"
+# Which commit published a version is bin/digest-map history's answer, so
+# a padded line, which bash reads, never counts as its first appearance:
+# the rule fails with the tool's refusal, naming the commit.
+make_tree padded-history
+frozen_commit padded-history "microct/1"
+edit padded-history lib/katana.sh "s|^    \[microct/1\]=unpublished|  [microct/1]=$digest|"
+frozen_commit padded-history "Publish microct/1, padded"
+padded="$(git -C "$scratch/padded-history" rev-parse HEAD)"
+edit padded-history lib/katana.sh 's|^  \[microct/1\]|    [microct/1]|'
+frozen_commit padded-history "Unpad microct/1"
+expect fail "$scratch/padded-history" "$freeze"
+out="$("$scratch/padded-history/bin/check" "$freeze" 2>&1)"
+grep -qF "lib/katana.sh at ${padded:0:12} line" <<< "$out" ||
+    { echo "padded-history: the failure doesn't name the padded commit's line"; echo "$out" | sed 's/^/  /'; }
 # A published layer, which carries no Dockerfile, passes.
 frozen_tree layer-published
 add_version layer-published microct/2 "$digest" 'numpy==2.3.0' 'scipy==1.16.0' 'xarray==2025.6.1'

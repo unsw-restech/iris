@@ -86,7 +86,11 @@ for f in "${changed[@]}"; do
             checks["synthetic-dataset test"]=1 ;;
     esac
     case "$f" in
-        envs/*|lib/katana.sh) checks["environment versions match the digest map"]=1 ;;
+        # The tables, read through bin/digest-map in lib/katana.sh and
+        # every library copy, the versions' locks, the forms' pins and the
+        # lab sections in index.html.
+        envs/*|lib/katana.sh|workflows/*/lib/katana.sh|bin/digest-map|workflows/*/form.yml.erb|index.html)
+            checks["environment versions match the digest map"]=1 ;;
     esac
 done
 for t in "${!tests[@]}"; do printf 'test\t%s\n' "$t"; done | sort
