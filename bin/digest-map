@@ -1,87 +1,286 @@
 #!/bin/bash
-# The reader of the digest map's text form (#265), which only
-# bin/outside-folder's katana_norm reads otherwise: lib/katana.sh's
-# IRIS_ENV_DIGESTS as written, from its "declare -gA IRIS_ENV_DIGESTS=("
-# line to its ")" line, one "    [<env>/<n>]=<value>" line per entry. A
+# The reader of lib/katana.sh's two tables as text (#265, #276): the
+# digest map, IRIS_ENV_DIGESTS, and the lab table, IRIS_LAB_ENVS, in
+# lib/katana.sh and every library copy, workflows/<slug>/lib/katana.sh. A
 # script that needs only the current map sources lib/katana.sh instead.
-# It reads standard input only, a katana.sh, lib/katana.sh or a library
-# copy, so a caller that needs a commit's map pipes in that commit's file
-# (git show <commit>:lib/katana.sh | bin/digest-map list).
+# bin/outside-folder's katana_norm still reads the tables otherwise, until
+# #283 moves it here.
 #
+#   bin/digest-map entries [--authors] [<commit> | -]
+#       One entry a line, five tab-separated fields:
+#           <file> <line> <table> <key> <value>
+#       <file> is the path from the repo root, lib/katana.sh first, then
+#       each workflows/<slug>/lib/katana.sh in git's order, or "-" for
+#       standard input; <line> counts from 1; <table> is "digests" or
+#       "labs"; <key> and <value> are as written inside the brackets and
+#       after the "=". Each file's entries come in its own order.
+#       With <commit>, the files that commit holds, as it holds them. With
+#       nothing, the working tree, uncommitted edits included: lib/katana.sh
+#       and the copies git tracks or would track, so an ignored file is no
+#       copy (as bin/libcopy counts them). With "-", one file on standard
+#       input, for tests and one-off use. With --authors, only entries
+#       whose value lib/katana.sh's iris_is_author_env says is a workflow
+#       author's container (never a lab table entry).
+#   bin/digest-map pin <commit> [<file>]
+#       <file> at <commit>, lib/katana.sh unless given, with each digest map
+#       line naming an author's container written as its digest alone, as
+#       main pins it, and every other byte as it was, each line's own
+#       ending and a last line with no newline included.
+#
+# The repo is the one this tool sits in, whatever the current folder, and
+# the tool sources that repo's working-tree lib/katana.sh, carriage
+# returns stripped, for iris_is_author_env and IRIS_ENV_REGISTRY, so the
+# author pattern stays on the job side; no library copy carries the tool
+# (ADR-0009).
+#
+# The grammar, the same in both tables and every file, refusing each line
+# bash would read otherwise than this tool does: a table opens on its own
+# line, exactly "declare -gA IRIS_ENV_DIGESTS=(" or
+# "declare -gA IRIS_LAB_ENVS=(", and closes on the next line that is
+# exactly ")". Inside, each entry is exactly four spaces,
+# "[<key>]=<value>" and nothing after, <key> and <value> each one or more
+# of A-Z a-z 0-9 . _ : / @ + -; a blank line or a comment line passes. It
+# refuses any other line inside a table; a line setting a table anywhere
+# but its own declare line, before it, after it closes, or a second
+# declare; a key given twice in one table, where bash keeps the last; and a
+# table with no closing ")". A carriage return at a line's end is ignored,
+# so a CRLF checkout reads as an LF one. It never judges whether a value
+# is valid, a digest well formed or a lab in index.html: that is
+# bin/check's.
+#
+# Exit statuses, for entries and pin <commit> alike; a non-zero status
+# prints nothing on standard output:
+#   0  read every file
+#   1  refused a line: one message a line on standard error, each naming
+#      its file (and the commit, given one) and line and showing the form
+#      an entry takes, "    [<env>/<n>]=<value>" or "    [<lab>]=<env>/<n>"
+#   3  a file has no digest map or no lab table, or the commit has no
+#      lib/katana.sh (before #122): one line on standard error naming it;
+#      a refusal takes precedence
+#   2  bad usage, an unknown commit, or no lib/katana.sh beside the tool
+#
+# Kept until every caller moves to entries, then removed (#286), and run on
+# standard input only, as before #276:
 #   bin/digest-map list [--authors]   one "<env>/<n><TAB><value>" line per
-#                                     entry, in the map's order; with
-#                                     --authors only those naming a
+#                                     digest map entry, in the map's order;
+#                                     with --authors only those naming a
 #                                     workflow author's container
-#   bin/digest-map pin                its input with each map line naming an
-#                                     author's container written as its
-#                                     digest alone, as main pins it, and
-#                                     every other byte as it was
-#
-# An author's container is what lib/katana.sh's iris_is_author_env says
-# is one: its pattern stays there, on the job side, and this tool, which
-# no library copy carries (ADR-0009), sources it. list ignores a line's
-# trailing carriage return; pin keeps each line's own ending and a last
-# line with no newline. It never judges whether a value is valid: that is
-# bin/check's digest map rule. It refuses a line it can't read that bash
-# would read as an entry, inside the map or setting it after (#274),
-# since list --authors would miss it; a blank or comment line in the map
-# passes through. It prints nothing and exits 1, naming its input, when
-# the map's opening line or its closing ")" is missing or on such a line;
-# 2 on a bad usage or with no lib/katana.sh.
+#   bin/digest-map pin                its input, pinned as pin <commit> pins
+# These read the digest map alone, ignoring a line's trailing carriage
+# return, and refuse a line bash would read as a map entry that they can't
+# (#274), padded, with a trailing comment or setting the map after it,
+# naming "standard input" with exit 1; a missing map, or one with no
+# closing ")", exits 1 too.
 
-usage() { echo "usage: bin/digest-map list [--authors] | bin/digest-map pin  (reads standard input)" >&2; exit 2; }
+usage() {
+    echo "usage: bin/digest-map entries [--authors] [<commit> | -] | bin/digest-map pin <commit> [<file>] | bin/digest-map list [--authors] | bin/digest-map pin  (the last two read standard input)" >&2
+    exit 2
+}
+
+root="$(dirname "$(readlink -f "$0")")/.."
+# Carriage returns stripped, as bin/check sources it, so a CRLF checkout
+# on the Windows mount still reads.
+katana="$root/lib/katana.sh"
+
+# The digest map alone, on standard input, as before #276; removed by #286.
+legacy() {
+    local mode="$1" authors_only="$2"
+    local open='declare -gA IRIS_ENV_DIGESTS=('
+    local entry='^    \[([^]]+)\]=([^[:space:]]+)$'
+    # Lines bash reads as no entry: blank, or a comment.
+    local none='^[[:space:]]*(#.*)?$'
+    # A line setting the map anywhere but its own declare line.
+    local sets='^[^#]*IRIS_ENV_DIGESTS(\[[^]]*\])?\+?='
+    local out="" state=before nl=$'\n' n=0 unread="" line cr bare version value
+    # The last line with no newline is read too, nl then empty.
+    while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
+        cr="" bare="$line"
+        n=$((n + 1))
+        [[ "$bare" == *$'\r' ]] && { cr=$'\r'; bare="${bare%$'\r'}"; }
+        if [ "$state" = before ] && [ "$bare" = "$open" ]; then
+            state=in
+        elif [ "$state" = in ] && [ "$bare" = ")" ]; then
+            state=after
+        elif [ "$state" != in ] && [[ "$bare" =~ $sets ]]; then
+            unread+="  line $n: $bare"$'\n'
+        elif [ "$state" = in ] && ! [[ "$bare" =~ $entry ]]; then
+            [[ "$bare" =~ $none ]] || unread+="  line $n: $bare"$'\n'
+        elif [ "$state" = in ]; then
+            # Kept before iris_is_author_env, whose own =~ resets them.
+            version="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+            if [ "$mode" = pin ]; then
+                iris_is_author_env "$value" && line="    [$version]=${value#*@}$cr"
+            elif [ -z "$authors_only" ] || iris_is_author_env "$value"; then
+                out+="$version"$'\t'"$value"$'\n'
+            fi
+        fi
+        [ "$mode" != pin ] || out+="$line$nl"
+    done
+
+    case "$state" in
+        before) echo "digest-map: standard input has no digest map, no \"$open\" line" >&2; exit 1 ;;
+        in) echo "digest-map: standard input's digest map has no closing ) line" >&2; exit 1 ;;
+    esac
+    if [ -n "$unread" ]; then
+        printf '%s\n%s' "digest-map: standard input sets the digest map on lines it can't read; write each entry '    [<env>/<n>]=<value>' inside the map, with nothing after the value (#274):" "$unread" >&2
+        exit 1
+    fi
+    printf '%s' "$out"
+}
+
+# The tables each file is read for, by their names in the output.
+declare -A OPEN=([digests]='declare -gA IRIS_ENV_DIGESTS=(' [labs]='declare -gA IRIS_LAB_ENVS=(')
+declare -A NOUN=([digests]='digest map' [labs]='lab table')
+declare -A FORM=([digests]='    [<env>/<n>]=<value>' [labs]='    [<lab>]=<env>/<n>')
+ENTRY='^    \[([A-Za-z0-9._:/@+-]+)\]=([A-Za-z0-9._:/@+-]+)$'
+# Lines bash reads as no entry: blank, or a comment.
+NONE='^[[:space:]]*(#.*)?$'
+# A line setting either table, outside its table.
+SETS='^[^#]*IRIS_(ENV_DIGESTS|LAB_ENVS)(\[[^]]*\])?\+?='
+
+# What every read adds to: the entries listed or the text pinned, the
+# refusals and the missing tables, each a line.
+out="" refused="" missing=""
+
+# parse <file> <where> <mode>: reads one file on standard input, <file> as
+# its first field and <where> naming it in a message, adding to out,
+# refused and missing; <mode> is entries, authors or pin.
+parse() {
+    local file="$1" where="$2" mode="$3"
+    local line bare cr nl=$'\n' n=0 table="" key value text=""
+    local -A opened=() seen=()
+    refuse() { refused+="digest-map: $where line $n: $1"$'\n'; }
+    while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
+        cr="" bare="$line"
+        n=$((n + 1))
+        [[ "$bare" == *$'\r' ]] && { cr=$'\r'; bare="${bare%$'\r'}"; }
+        if [ -z "$table" ] && [ "$bare" = "${OPEN[digests]}" ] && [ -z "${opened[digests]-}" ]; then
+            table=digests opened[digests]=$n
+        elif [ -z "$table" ] && [ "$bare" = "${OPEN[labs]}" ] && [ -z "${opened[labs]-}" ]; then
+            table=labs opened[labs]=$n
+        elif [ -n "$table" ] && [ "$bare" = ")" ]; then
+            table=""
+        elif [ -z "$table" ] && [[ "$bare" =~ $SETS ]]; then
+            refuse "sets a table outside it, \"$bare\"; write each entry inside its table, on its own line, as '${FORM[digests]}' in the digest map or '${FORM[labs]}' in the lab table"
+        elif [ -n "$table" ] && [[ "$bare" =~ $ENTRY ]]; then
+            # Kept before iris_is_author_env, whose own =~ resets them.
+            key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+            if [ -n "${seen[$table/$key]-}" ]; then
+                refuse "gives the ${NOUN[$table]}'s [$key] again, after line ${seen[$table/$key]}, and bash keeps the last; give each key one line, '${FORM[$table]}'"
+            else
+                seen[$table/$key]=$n
+                case "$mode" in
+                    pin) [ "$table" = digests ] && iris_is_author_env "$value" && line="    [$key]=${value#*@}$cr" ;;
+                    authors) [ "$table" = digests ] && iris_is_author_env "$value" &&
+                        out+="$file"$'\t'"$n"$'\t'"$table"$'\t'"$key"$'\t'"$value"$'\n' ;;
+                    *) out+="$file"$'\t'"$n"$'\t'"$table"$'\t'"$key"$'\t'"$value"$'\n' ;;
+                esac
+            fi
+        elif [ -n "$table" ] && ! [[ "$bare" =~ $NONE ]]; then
+            refuse "isn't a ${NOUN[$table]} entry as bash reads it, \"$bare\"; write it '${FORM[$table]}', four spaces and nothing after the value"
+        fi
+        [ "$mode" != pin ] || text+="$line$nl"
+    done
+    if [ -n "$table" ]; then
+        n="${opened[$table]}"
+        refuse "opens the ${NOUN[$table]}, which has no closing ) line; end it with a line holding ) alone, each entry before it as '${FORM[$table]}'"
+    fi
+    for table in digests labs; do
+        [ -n "${opened[$table]-}" ] ||
+            missing+="digest-map: $where has no ${NOUN[$table]}, no \"${OPEN[$table]}\" line"$'\n'
+    done
+    [ "$mode" != pin ] || out+="$text"
+}
+
+# finish: prints what was read, or the refusals or missing tables and exits
+# with their status.
+finish() {
+    if [ -n "$refused" ]; then
+        printf '%s' "$refused" >&2
+        exit 1
+    elif [ -n "$missing" ]; then
+        printf '%s' "$missing" >&2
+        exit 3
+    fi
+    printf '%s' "$out"
+}
+
+# copies <commit>: lib/katana.sh's library copies at <commit>, or in the
+# working tree with no <commit>, one a line in git's order.
+copies() {
+    if [ -n "$1" ]; then
+        git -C "$root" ls-tree -r --name-only "$1" -- workflows
+    else
+        git -C "$root" ls-files --cached --others --exclude-standard -- workflows | sort -u
+    fi | command grep -E '^workflows/[^/]+/lib/katana\.sh$'
+}
+
+# commit_of <rev>: <rev>'s commit, or exits 2.
+commit_of() {
+    git -C "$root" rev-parse -q --verify "$1^{commit}" 2> /dev/null ||
+        { echo "digest-map: $1 is no commit in $root" >&2; exit 2; }
+}
+
+# The legacy forms first, exactly as before #276.
 case "$*" in
-    list | "list --authors" | pin) ;;
+    list | "list --authors" | pin) mode=legacy ;;
+    *) mode="" ;;
+esac
+case "$1" in
+    entries | pin) ;;
+    list) [ -n "$mode" ] || usage ;;
     *) usage ;;
 esac
 
-# Carriage returns stripped, as bin/check sources it, so a CRLF checkout
-# on the Windows mount still reads.
-katana="$(dirname "$(readlink -f "$0")")/../lib/katana.sh"
 [ -f "$katana" ] || exit 2
 # shellcheck source=lib/katana.sh
 . <(tr -d '\r' < "$katana") || exit 2
 
-mode="$1" authors_only=""
-[ "$*" = "list --authors" ] && authors_only=yes
-open='declare -gA IRIS_ENV_DIGESTS=('
-entry='^    \[([^]]+)\]=([^[:space:]]+)$'
-# Lines bash reads as no entry: blank, or a comment.
-none='^[[:space:]]*(#.*)?$'
-# A line setting the map anywhere but its own declare line.
-sets='^[^#]*IRIS_ENV_DIGESTS(\[[^]]*\])?\+?='
-out="" state=before nl=$'\n' n=0 unread=""
-# The last line with no newline is read too, nl then empty.
-while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
-    cr="" bare="$line"
-    n=$((n + 1))
-    [[ "$bare" == *$'\r' ]] && { cr=$'\r'; bare="${bare%$'\r'}"; }
-    if [ "$state" = before ] && [ "$bare" = "$open" ]; then
-        state=in
-    elif [ "$state" = in ] && [ "$bare" = ")" ]; then
-        state=after
-    elif [ "$state" != in ] && [[ "$bare" =~ $sets ]]; then
-        unread+="  line $n: $bare"$'\n'
-    elif [ "$state" = in ] && ! [[ "$bare" =~ $entry ]]; then
-        [[ "$bare" =~ $none ]] || unread+="  line $n: $bare"$'\n'
-    elif [ "$state" = in ]; then
-        # Kept before iris_is_author_env, whose own =~ resets them.
-        version="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
-        if [ "$mode" = pin ]; then
-            iris_is_author_env "$value" && line="    [$version]=${value#*@}$cr"
-        elif [ -z "$authors_only" ] || iris_is_author_env "$value"; then
-            out+="$version"$'\t'"$value"$'\n'
-        fi
-    fi
-    [ "$mode" != pin ] || out+="$line$nl"
-done
-
-case "$state" in
-    before) echo "digest-map: standard input has no digest map, no \"$open\" line" >&2; exit 1 ;;
-    in) echo "digest-map: standard input's digest map has no closing ) line" >&2; exit 1 ;;
-esac
-if [ -n "$unread" ]; then
-    printf '%s\n%s' "digest-map: standard input sets the digest map on lines it can't read; write each entry '    [<env>/<n>]=<value>' inside the map, with nothing after the value (#274):" "$unread" >&2
-    exit 1
+if [ "$mode" = legacy ]; then
+    legacy "$1" "$([ "$*" = "list --authors" ] && echo yes)"
+    exit
 fi
-printf '%s' "$out"
+
+if [ "$1" = pin ]; then
+    [ $# -le 3 ] || usage
+    commit="$(commit_of "$2")" || exit 2
+    file="${3:-lib/katana.sh}"
+    where="$file at ${commit:0:12}"
+    if git -C "$root" cat-file -e "$commit:$file" 2> /dev/null; then
+        parse "$file" "$where" pin < <(git -C "$root" cat-file blob "$commit:$file")
+    else
+        missing="digest-map: ${commit:0:12} has no $file"$'\n'
+    fi
+    finish
+    exit
+fi
+
+shift
+read_as=entries
+[ "${1-}" = --authors ] && { read_as=authors; shift; }
+[ $# -le 1 ] || usage
+case "${1-}" in
+    -) parse - "standard input" "$read_as"; finish; exit ;;
+    --*) usage ;;
+esac
+if [ -n "${1-}" ]; then
+    commit="$(commit_of "$1")" || exit 2
+    if git -C "$root" cat-file -e "$commit:lib/katana.sh" 2> /dev/null; then
+        parse lib/katana.sh "lib/katana.sh at ${commit:0:12}" "$read_as" < <(git -C "$root" cat-file blob "$commit:lib/katana.sh")
+    else
+        missing="digest-map: ${commit:0:12} has no lib/katana.sh"$'\n'
+    fi
+    while IFS= read -r file; do
+        parse "$file" "$file at ${commit:0:12}" "$read_as" < <(git -C "$root" cat-file blob "$commit:$file")
+    done < <(copies "$commit")
+else
+    mapfile -t files < <(copies "")
+    for file in lib/katana.sh "${files[@]}"; do
+        if [ -f "$root/$file" ]; then
+            parse "$file" "$file" "$read_as" < "$root/$file"
+        elif [ "$file" = lib/katana.sh ]; then
+            missing="digest-map: the working tree has no lib/katana.sh"$'\n'
+        fi
+    done
+fi
+finish
