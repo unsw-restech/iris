@@ -10,12 +10,13 @@
 #   - its lib/katana.sh's digest map, and that of each workflow's library
 #     copy of it, workflows/<slug>/lib/katana.sh (#256), must name no
 #     workflow author's container, ghcr.io/<login>/iris-env@sha256:<hex>,
-#     as this clone's bin/digest-map list --authors finds one, which a PR
-#     may carry but main never does: bin/review-batch copies it into
-#     IRIS's package and pins its digest alone in each before the push.
-#     A map the tool can't read, or a clone with no tool, is refused too,
-#     so a broken map is never taken as naming none. Nothing lets this one
-#     through;
+#     as this clone's bin/digest-map entries --authors finds one at the
+#     pushed commit, the tool finding the copies itself, which a PR may
+#     carry but main never does: bin/review-batch copies it into IRIS's
+#     package and pins its digest alone in each before the push. Tables
+#     the tool refuses or can't find, or a clone with no tool, are refused
+#     too, with the tool's message, so a broken map is never taken as
+#     naming none. Nothing lets this one through;
 #   - a bin/syspull listing must have run in this clone against the main
 #     this push replaces, since the last deploy (bin/syspull --listed),
 #     since the push request quotes that listing as the system clone's
@@ -45,24 +46,32 @@ while read -r _ local_sha remote_ref remote_sha; do
         echo "pre-push: this clone has no bin/digest-map, so it can't check ${local_sha:0:7}'s digest maps for a workflow author's container; push from a checkout that has it." >&2
         status=1
     else
-        while IFS= read -r file; do
-            # The tool writes to standard error only when it refuses.
-            if ! out="$(git show "$local_sha:$file" 2> /dev/null | "$digest_map" list --authors 2>&1)"; then
-                echo "pre-push: can't read ${local_sha:0:7}'s $file's digest map: ${out:-bin/digest-map failed}" >&2
-                status=1
-                continue
-            fi
-            [ -n "$out" ] || continue
-            versions=""
-            while IFS=$'\t' read -r version _; do
-                versions+="${versions:+, }$version"
+        # The tool finds the commit's files itself and writes to standard
+        # error only when it fails: a refusal (1), a missing table (3) or
+        # an unknown commit (2), each failing the push alike.
+        if ! out="$("$digest_map" entries --authors "$local_sha" 2>&1)"; then
+            echo "pre-push: can't read ${local_sha:0:7}'s digest maps:" >&2
+            echo "${out:-bin/digest-map failed}" | sed 's/^/  /' >&2
+            status=1
+        elif [ -n "$out" ]; then
+            # One message per file, its versions in the order listed; the
+            # tool lists each file's entries together.
+            last="" versions=""
+            report() {
+                local where="digest map"
+                [ "$last" = lib/katana.sh ] || where="library copy $last's digest map"
+                echo "pre-push: ${local_sha:0:7}'s $where names a workflow author's container for $versions." >&2
+            }
+            while IFS=$'\t' read -r file _ _ version _; do
+                if [ "$file" != "$last" ] && [ -n "$last" ]; then
+                    report
+                    versions=""
+                fi
+                last="$file" versions+="${versions:+, }$version"
             done <<< "$out"
-            where="digest map"
-            [ "$file" = lib/katana.sh ] || where="library copy $file's digest map"
-            echo "pre-push: ${local_sha:0:7}'s $where names a workflow author's container for $versions." >&2
+            report
             named=1
-        done < <(echo lib/katana.sh
-            git ls-tree -r --name-only "$local_sha" -- workflows 2> /dev/null | command grep -E '^workflows/[^/]+/lib/katana\.sh$')
+        fi
     fi
     if [ -n "$named" ]; then
         echo "  bin/review-batch copies it into IRIS's package and pins its digest alone, in lib/katana.sh and each library copy; push the commit its --apply makes." >&2
