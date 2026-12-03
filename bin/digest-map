@@ -1,11 +1,19 @@
 #!/bin/bash
-# The reader and writer of lib/katana.sh's two tables as text (#265, #276): the
-# digest map, IRIS_ENV_DIGESTS, and the lab table, IRIS_LAB_ENVS, in
-# lib/katana.sh and every library copy, workflows/<slug>/lib/katana.sh. A
-# script that needs only the current map sources lib/katana.sh instead.
-# bin/outside-folder's katana_norm reads and edits them through it too
-# (#283).
+# The one reader and writer of lib/katana.sh's two tables as text (#265,
+# #276): the digest map, IRIS_ENV_DIGESTS, and the lab table,
+# IRIS_LAB_ENVS, in lib/katana.sh and every library copy,
+# workflows/<slug>/lib/katana.sh. A script that needs only the current
+# map, the job side above all, sources lib/katana.sh instead; this tool's
+# refusals are what make the two read the same entries.
 #
+# Where it reads. Most commands take [<commit> | -]: with <commit>, the
+# files that commit holds, as it holds them; with nothing, the working
+# tree, uncommitted edits included, its library copies the tracked and
+# untracked files git doesn't ignore (as bin/libcopy counts them); with
+# "-", one file on standard input, for tests and one-off use. The repo is
+# the one this tool sits in, whatever the current folder.
+#
+# Reading:
 #   bin/digest-map entries [--authors] [<commit> | -]
 #       One entry a line, five tab-separated fields:
 #           <file> <line> <table> <key> <value>
@@ -13,40 +21,9 @@
 #       each workflows/<slug>/lib/katana.sh in git's order, or "-" for
 #       standard input; <line> counts from 1; <table> is "digests" or
 #       "labs"; <key> and <value> are as written inside the brackets and
-#       after the "=". Each file's entries come in its own order.
-#       With <commit>, the files that commit holds, as it holds them. With
-#       nothing, the working tree, uncommitted edits included: lib/katana.sh
-#       and the copies git tracks or would track, so an ignored file is no
-#       copy (as bin/libcopy counts them). With "-", one file on standard
-#       input, for tests and one-off use. With --authors, only entries
-#       whose value lib/katana.sh's iris_is_author_env says is a workflow
-#       author's container (never a lab table entry).
-#   bin/digest-map pin <commit> [<file>]
-#       <file> at <commit>, lib/katana.sh unless given, with each digest map
-#       line naming an author's container written as its digest alone, as
-#       main pins it, and every other byte as it was, each line's own
-#       ending and a last line with no newline included.
-#
-# One version's questions and each version's first commit (#278):
-#   bin/digest-map author <env>/<n> [<commit> | -]
-#       Exits 0 if the version's value in lib/katana.sh's digest map is a
-#       workflow author's container, as lib/katana.sh's iris_is_author_env
-#       says, and 4 if not: the org's digest, unpublished, or no such
-#       version, which iris_env_ref's message names on standard error.
-#       Prints nothing on standard output.
-#   bin/digest-map digest <env>/<n> [<commit> | -]
-#       The version's digest as main pins it, "sha256:<hex>" and a newline,
-#       an author's container's digest alone.
-#   bin/digest-map ref <env>/<n> [<commit> | -]
-#       The version's pull ref and a newline, through lib/katana.sh's
-#       iris_env_ref: "<IRIS_ENV_REGISTRY>@<digest>", or an author's
-#       container as written.
-#   For digest and ref, an unpublished version, or one not in the map,
-#   exits 4 with iris_env_ref's message on standard error. Each reads
-#   lib/katana.sh alone, as entries does: at <commit>, in the working tree
-#   with nothing, uncommitted edits included, or on standard input with
-#   "-". A refusal in it exits 1, and no lib/katana.sh or no digest map 3;
-#   a missing lab table doesn't matter here.
+#       after the "=". Each file's entries come in its own order. With
+#       --authors, only digest map entries whose value lib/katana.sh's
+#       iris_is_author_env says is a workflow author's container.
 #   bin/digest-map history [<commit>]
 #       One line each time a version first holds a value, three
 #       tab-separated fields:
@@ -61,8 +38,30 @@
 #       rather than counted; a commit with no lib/katana.sh or no map adds
 #       nothing.
 #
-# The tables' one writer (#279), for tests/bin/lib.sh's table helpers and
-# bin/outside-folder's katana_norm:
+# One version's questions, about lib/katana.sh's digest map alone (a
+# missing lab table doesn't matter here), answered by its own helpers:
+#   bin/digest-map author <env>/<n> [<commit> | -]
+#       Exits 0 if the version's value is a workflow author's container,
+#       as iris_is_author_env says, and 4 if not: the org's digest,
+#       unpublished, or no such version, which iris_env_ref's message
+#       names on standard error. Prints nothing on standard output.
+#   bin/digest-map digest <env>/<n> [<commit> | -]
+#       The version's digest as main pins it, "sha256:<hex>" and a newline,
+#       an author's container's digest alone.
+#   bin/digest-map ref <env>/<n> [<commit> | -]
+#       The version's pull ref and a newline, through iris_env_ref:
+#       "<IRIS_ENV_REGISTRY>@<digest>", or an author's container as written.
+#   For digest and ref, an unpublished version, or one not in the map,
+#   exits 4 with iris_env_ref's message on standard error.
+#
+# Writing:
+#   bin/digest-map pin <commit> [<file>]
+#   bin/digest-map pin
+#       <file> at <commit>, lib/katana.sh unless given, or with no
+#       arguments the file on standard input, printed with each digest map
+#       line naming an author's container written as its digest alone, as
+#       main pins it (the review batch's copy, tests/bin/lib.sh's
+#       katana_copy).
 #   bin/digest-map set <file> <table> <key> <value>
 #       Sets <key> to <value> in <table>, "digests" or "labs": rewrites the
 #       key's line as "    [<key>]=<value>" where the table has it, or
@@ -71,29 +70,20 @@
 #   bin/digest-map remove <file> <table> <key>
 #       Drops <key>'s line from <table>; a key the table lacks changes
 #       nothing and exits 0.
-#   <file> is any file's path, relative to the current folder, not the
-#   repo's (a scratch copy of lib/katana.sh, a library copy), written in
-#   place, keeping its mode, with nothing on standard output; or "-", the
-#   file read from standard input and written to standard output. Every
-#   other byte is kept, each line's own ending and a last line with no
-#   newline included, as pin keeps them. <key> and <value> are each one or
-#   more of A-Z a-z 0-9 . _ : / @ + -, the grammar's own; neither judges a
-#   value, which is bin/check's. Both read the whole file by the grammar
-#   below and refuse what entries refuses, with its messages naming <file>
-#   ("standard input" for "-"), exit 1; a missing <table> exits 3, while
-#   the other table may be missing; bad usage, a table, key or value
-#   outside the grammar or an unreadable <file> exits 2. On any non-zero
-#   status <file> is left as it was and standard output is empty.
+#   For set and remove, <file> is any file's path, relative to the current
+#   folder, not the repo's (a scratch copy of lib/katana.sh, a library
+#   copy), written in place, keeping its mode, with nothing on standard
+#   output; or "-", the file read from standard input and written to
+#   standard output. <key> and <value> are each one or more of
+#   A-Z a-z 0-9 . _ : / @ + -, the grammar's own. Only the table written
+#   need be there; the other may be missing. On any non-zero status
+#   <file> is left as it was.
+#   All three keep every other byte, each line's own ending and a last
+#   line with no newline included.
 #
-# The repo is the one this tool sits in, whatever the current folder, and
-# the tool sources that repo's working-tree lib/katana.sh, carriage
-# returns stripped, for iris_is_author_env and IRIS_ENV_REGISTRY, so the
-# author pattern stays on the job side; no library copy carries the tool
-# (ADR-0009).
-#
-# The grammar, the same in both tables and every file, refusing each line
-# bash would read otherwise than this tool does: a table opens on its own
-# line, exactly "declare -gA IRIS_ENV_DIGESTS=(" or
+# The grammar, the same in both tables, every file and every command,
+# refusing each line bash would read otherwise than this tool does: a
+# table opens on its own line, exactly "declare -gA IRIS_ENV_DIGESTS=(" or
 # "declare -gA IRIS_LAB_ENVS=(", and closes on the next line that is
 # exactly ")". Inside, each entry is exactly four spaces,
 # "[<key>]=<value>" and nothing after, <key> and <value> each one or more
@@ -106,35 +96,30 @@
 # is valid, a digest well formed or a lab in index.html: that is
 # bin/check's.
 #
-# Exit statuses, for entries and pin <commit> alike (set and remove as
-# their own lines above say); a non-zero status
-# prints nothing on standard output:
-#   0  read every file
+# Exit statuses, for every command; a non-zero status prints nothing on
+# standard output:
+#   0  read every file (and, for author, the answer is yes)
 #   1  refused a line: one message a line on standard error, each naming
-#      its file (and the commit, given one) and line and showing the form
-#      an entry takes, "    [<env>/<n>]=<value>" or "    [<lab>]=<env>/<n>"
-#   3  a file has no digest map or no lab table, or the commit has no
-#      lib/katana.sh (before #122): one line on standard error naming it;
-#      a refusal takes precedence
-#   2  bad usage, an unknown commit, or no lib/katana.sh beside the tool
+#      its file (and the commit, given one; "standard input" for "-") and
+#      line and showing the form an entry takes, "    [<env>/<n>]=<value>"
+#      or "    [<lab>]=<env>/<n>"
+#   2  bad usage, a table, key or value outside the grammar, an unknown
+#      commit, an unreadable <file>, or no lib/katana.sh beside the tool
+#   3  a file has no table it needs, or the commit has no lib/katana.sh
+#      (before #122) or no <file> given to pin: one line on standard error naming it; a refusal
+#      takes precedence. bin/syspull-pins.sh can read it as "no pins at
+#      this commit", every other caller as an error
 #   4  author, digest or ref: the answer is no, as above
 #
-# Kept until every caller moves to entries, then removed (#286), and run on
-# standard input only, as before #276:
-#   bin/digest-map list [--authors]   one "<env>/<n><TAB><value>" line per
-#                                     digest map entry, in the map's order;
-#                                     with --authors only those naming a
-#                                     workflow author's container
-#   bin/digest-map pin                its input, pinned as pin <commit> pins
-# These read the digest map alone, ignoring a line's trailing carriage
-# return, and refuse a line bash would read as a map entry that they can't
-# (#274), padded, with a trailing comment or setting the map after it,
-# naming "standard input" with exit 1; a missing map, or one with no
-# closing ")", exits 1 too.
+# It sources this repo's working-tree lib/katana.sh, carriage returns
+# stripped, for iris_is_author_env, iris_env_ref and IRIS_ENV_REGISTRY, so
+# the author pattern stays on the job side; no library copy carries the
+# tool (ADR-0009).
 
 usage() {
-    echo "usage: bin/digest-map entries [--authors] [<commit> | -] | bin/digest-map pin <commit> [<file>] | bin/digest-map set <file> <table> <key> <value> | bin/digest-map remove <file> <table> <key> | bin/digest-map list [--authors] | bin/digest-map pin  (the last two read standard input)" >&2
-    echo "       bin/digest-map author|digest|ref <env>/<n> [<commit> | -] | bin/digest-map history [<commit>]" >&2
+    echo "usage: bin/digest-map entries [--authors] [<commit> | -] | bin/digest-map history [<commit>]" >&2
+    echo "       bin/digest-map author|digest|ref <env>/<n> [<commit> | -]" >&2
+    echo "       bin/digest-map pin [<commit> [<file>]] | bin/digest-map set <file> <table> <key> <value> | bin/digest-map remove <file> <table> <key>" >&2
     exit 2
 }
 
@@ -142,52 +127,6 @@ root="$(dirname "$(readlink -f "$0")")/.."
 # Carriage returns stripped, as bin/check sources it, so a CRLF checkout
 # on the Windows mount still reads.
 katana="$root/lib/katana.sh"
-
-# The digest map alone, on standard input, as before #276; removed by #286.
-legacy() {
-    local mode="$1" authors_only="$2"
-    local open='declare -gA IRIS_ENV_DIGESTS=('
-    local entry='^    \[([^]]+)\]=([^[:space:]]+)$'
-    # Lines bash reads as no entry: blank, or a comment.
-    local none='^[[:space:]]*(#.*)?$'
-    # A line setting the map anywhere but its own declare line.
-    local sets='^[^#]*IRIS_ENV_DIGESTS(\[[^]]*\])?\+?='
-    local out="" state=before nl=$'\n' n=0 unread="" line cr bare version value
-    # The last line with no newline is read too, nl then empty.
-    while IFS= read -r line || { nl=""; [ -n "$line" ]; }; do
-        cr="" bare="$line"
-        n=$((n + 1))
-        [[ "$bare" == *$'\r' ]] && { cr=$'\r'; bare="${bare%$'\r'}"; }
-        if [ "$state" = before ] && [ "$bare" = "$open" ]; then
-            state=in
-        elif [ "$state" = in ] && [ "$bare" = ")" ]; then
-            state=after
-        elif [ "$state" != in ] && [[ "$bare" =~ $sets ]]; then
-            unread+="  line $n: $bare"$'\n'
-        elif [ "$state" = in ] && ! [[ "$bare" =~ $entry ]]; then
-            [[ "$bare" =~ $none ]] || unread+="  line $n: $bare"$'\n'
-        elif [ "$state" = in ]; then
-            # Kept before iris_is_author_env, whose own =~ resets them.
-            version="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
-            if [ "$mode" = pin ]; then
-                iris_is_author_env "$value" && line="    [$version]=${value#*@}$cr"
-            elif [ -z "$authors_only" ] || iris_is_author_env "$value"; then
-                out+="$version"$'\t'"$value"$'\n'
-            fi
-        fi
-        [ "$mode" != pin ] || out+="$line$nl"
-    done
-
-    case "$state" in
-        before) echo "digest-map: standard input has no digest map, no \"$open\" line" >&2; exit 1 ;;
-        in) echo "digest-map: standard input's digest map has no closing ) line" >&2; exit 1 ;;
-    esac
-    if [ -n "$unread" ]; then
-        printf '%s\n%s' "digest-map: standard input sets the digest map on lines it can't read; write each entry '    [<env>/<n>]=<value>' inside the map, with nothing after the value (#274):" "$unread" >&2
-        exit 1
-    fi
-    printf '%s' "$out"
-}
 
 # The tables each file is read for, by their names in the output.
 declare -A OPEN=([digests]='declare -gA IRIS_ENV_DIGESTS=(' [labs]='declare -gA IRIS_LAB_ENVS=(')
@@ -205,7 +144,7 @@ out="" refused="" missing=""
 
 # parse <file> <where> <mode>: reads one file on standard input, <file> as
 # its first field and <where> naming it in a message, adding to out,
-# refused and missing; <mode> is entries, authors or pin.
+# refused and missing; <mode> is entries, authors, pin, set or remove.
 parse() {
     local file="$1" where="$2" mode="$3"
     local line bare cr nl=$'\n' n=0 table="" key value text="" written="" drop=""
@@ -294,26 +233,14 @@ commit_of() {
         { echo "digest-map: $1 is no commit in $root" >&2; exit 2; }
 }
 
-# The legacy forms first, exactly as before #276.
-case "$*" in
-    list | "list --authors" | pin) mode=legacy ;;
-    *) mode="" ;;
-esac
-case "$1" in
-    entries | pin | set | remove) ;;
-    author | digest | ref | history) ;;
-    list) [ -n "$mode" ] || usage ;;
+case "${1-}" in
+    entries | pin | set | remove | author | digest | ref | history) ;;
     *) usage ;;
 esac
 
 [ -f "$katana" ] || exit 2
 # shellcheck source=lib/katana.sh
 . <(tr -d '\r' < "$katana") || exit 2
-
-if [ "$mode" = legacy ]; then
-    legacy "$1" "$([ "$*" = "list --authors" ] && echo yes)"
-    exit
-fi
 
 # read_map [<commit> | -]: lib/katana.sh's digest map at <commit>, in the
 # working tree with nothing, or on standard input with "-", into
@@ -419,6 +346,11 @@ fi
 
 if [ "$1" = pin ]; then
     [ $# -le 3 ] || usage
+    if [ $# -eq 1 ]; then
+        parse - "standard input" pin
+        finish
+        exit
+    fi
     commit="$(commit_of "$2")" || exit 2
     file="${3:-lib/katana.sh}"
     where="$file at ${commit:0:12}"
