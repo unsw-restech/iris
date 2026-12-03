@@ -26,6 +26,10 @@
 # after it, a second declare, a duplicate key and an unclosed table, while
 # a blank and a comment line in a table pass.
 #
+# Then author, digest and ref (#278), each with an author's container and
+# the org's, an unpublished version and one not in the map, and history
+# over commits adding and publishing versions, a padded line refused.
+#
 # Then set and remove (#279), on a file in place and on standard input: an
 # existing key and a new one in either table, an absent key removed as a
 # no-op, each on LF, CRLF and a last line with no newline, every other
@@ -279,6 +283,91 @@ refuses 3  "$labs" ')' "$open" "    [ct/1]=$a"
 # An ignored copy that would be refused never counts; the tree passed above
 # with workflows/junk/lib/katana.sh's padded line in it.
 [ -f "$repo/workflows/junk/lib/katana.sh" ] || fail "the ignored copy is gone"
+
+# --- one version's questions and each version's first commit (#278) ---
+# author, digest and ref <env>/<n> [<commit> | -] on lib/katana.sh's map,
+# HEAD's here: ct/1 the org's digest, ct/2 unpublished, ct/3 an author's
+# container, ct/9 not in the map; at a commit, in the working tree with an
+# uncommitted edit, on standard input, at a commit before the map (exit 3)
+# and bad usage (exit 2). Then history [<commit>] over commits that add
+# versions and publish them, and a side commit with a padded line, which
+# is refused rather than counted.
+org_ref="ghcr.io/unsw-restech/iris-env@$a"
+printf '%s\n' "$b" > "$scratch/b.out"
+printf '%s\n' "$a" > "$scratch/a.out"
+printf '%s\n' "$c" > "$scratch/c.out"
+printf '%s\n' "$author" > "$scratch/author.out"
+printf '%s\n' "$org_ref" > "$scratch/org-ref.out"
+# says <text>: the last run's stderr holds <text>.
+says() { command grep -qF -- "$1" "$scratch/err" || fail "stderr doesn't say '$1': $(cat "$scratch/err")"; }
+
+#      stdin          expected stdout           status  args
+rruns  /dev/null      "$scratch/empty"          0       author ct/3 HEAD
+rruns  /dev/null      "$scratch/empty"          4       author ct/1 HEAD
+rruns  /dev/null      "$scratch/empty"          4       author ct/2 HEAD
+rruns  /dev/null      "$scratch/empty"          4       author ct/9 HEAD
+says "ct/9 is not in lib/katana.sh's digest map"
+rruns  /dev/null      "$scratch/b.out"          0       digest ct/3 HEAD
+rruns  /dev/null      "$scratch/a.out"          0       digest ct/1 HEAD
+rruns  /dev/null      "$scratch/empty"          4       digest ct/2 HEAD
+says "ct/2 is not published yet"
+rruns  /dev/null      "$scratch/empty"          4       digest ct/9 HEAD
+says "ct/9 is not in lib/katana.sh's digest map"
+rruns  /dev/null      "$scratch/author.out"     0       ref ct/3 HEAD
+rruns  /dev/null      "$scratch/org-ref.out"    0       ref ct/1 HEAD
+rruns  /dev/null      "$scratch/empty"          4       ref ct/2 HEAD
+says "ct/2 is not published yet"
+rruns  /dev/null      "$scratch/empty"          4       ref ct/9 HEAD
+says "ct/9 is not in lib/katana.sh's digest map"
+rruns  "$repo/$seg"   "$scratch/author.out"     0       ref ct/3 -
+rruns  "$repo/$seg"   "$scratch/empty"          4       ref ct/2 -
+rruns  /dev/null      "$scratch/empty"          3       digest ct/1 "$before_map"
+rruns  /dev/null      "$scratch/empty"          2       author
+rruns  /dev/null      "$scratch/empty"          2       digest ct/1 HEAD extra
+rruns  /dev/null      "$scratch/empty"          2       ref ct/1 no-such-commit
+rruns  /dev/null      "$scratch/empty"          2       ref --all
+
+# The working tree, an uncommitted edit included: ct/9 now an author's
+# container in lib/katana.sh, which HEAD doesn't hold.
+cp "$repo/lib/katana.sh" "$scratch/lib.head"
+digest_map "$repo/lib/katana.sh" "ct/1=$a" ct/2=unpublished "ct/3=$author" "ct/9=$author" || fail "digest_map failed"
+rruns  /dev/null      "$scratch/empty"          0       author ct/9
+rruns  /dev/null      "$scratch/b.out"          0       digest ct/9
+rruns  /dev/null      "$scratch/author.out"     0       ref ct/9
+rruns  /dev/null      "$scratch/org-ref.out"    0       ref ct/1
+rruns  /dev/null      "$scratch/empty"          4       ref ct/9 HEAD
+cp "$scratch/lib.head" "$repo/lib/katana.sh"
+
+# history: ct/1 to ct/3 from the maps commit; ct/4 added unpublished in
+# one commit; ct/2 and ct/4 published in the next, and ct/5 added as an
+# author's. One line each time a version first holds a value, in commit
+# order, then the map's.
+maps="$(git -C "$repo" log --format=%H -1 -- lib/katana.sh)"
+digest_map "$repo/lib/katana.sh" "ct/1=$a" ct/2=unpublished "ct/3=$author" ct/4=unpublished || fail "digest_map failed"
+gitc commit -q -am "ct/4"
+added="$(git -C "$repo" rev-parse HEAD)"
+digest_map "$repo/lib/katana.sh" "ct/1=$a" "ct/2=$c" "ct/3=$author" "ct/4=$c" "ct/5=$author" || fail "digest_map failed"
+gitc commit -q -am "published"
+published="$(git -C "$repo" rev-parse HEAD)"
+printf '%s\t%s\t%s\n' ct/1 "$maps" "$a" ct/2 "$maps" unpublished ct/3 "$maps" "$author" \
+    ct/4 "$added" unpublished \
+    ct/2 "$published" "$c" ct/4 "$published" "$c" ct/5 "$published" "$author" > "$scratch/history"
+head -n 4 "$scratch/history" > "$scratch/history.added"
+rruns  /dev/null      "$scratch/history"        0       history
+rruns  /dev/null      "$scratch/history"        0       history HEAD
+rruns  /dev/null      "$scratch/history.added"  0       history "$added"
+rruns  /dev/null      "$scratch/empty"          2       history no-such-commit
+rruns  /dev/null      "$scratch/empty"          2       history HEAD extra
+# History from a commit with no lib/katana.sh is empty.
+rruns  /dev/null      "$scratch/empty"          0       history "$before_map"
+
+# A padded line, which bash reads, can't count as ct/6's first appearance:
+# the commit holding it is refused, naming the commit and the line.
+sed -i "s|^    \[ct/5\]=$author\$|    [ct/5]=$author\n  [ct/6]=$a|" "$repo/lib/katana.sh"
+gitc commit -q -am "padded"
+padded="$(git -C "$repo" rev-parse HEAD)"
+rruns  /dev/null      "$scratch/empty"          1       history
+says "lib/katana.sh at ${padded:0:12} line $(command grep -nxF "  [ct/6]=$a" "$repo/lib/katana.sh" | cut -d: -f1)"
 
 # set and remove (#279), on a file in place and on standard input: an
 # existing key and a new one in each table, a key absent from the table

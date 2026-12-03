@@ -27,6 +27,40 @@
 #       main pins it, and every other byte as it was, each line's own
 #       ending and a last line with no newline included.
 #
+# One version's questions and each version's first commit (#278):
+#   bin/digest-map author <env>/<n> [<commit> | -]
+#       Exits 0 if the version's value in lib/katana.sh's digest map is a
+#       workflow author's container, as lib/katana.sh's iris_is_author_env
+#       says, and 4 if not: the org's digest, unpublished, or no such
+#       version, which iris_env_ref's message names on standard error.
+#       Prints nothing on standard output.
+#   bin/digest-map digest <env>/<n> [<commit> | -]
+#       The version's digest as main pins it, "sha256:<hex>" and a newline,
+#       an author's container's digest alone.
+#   bin/digest-map ref <env>/<n> [<commit> | -]
+#       The version's pull ref and a newline, through lib/katana.sh's
+#       iris_env_ref: "<IRIS_ENV_REGISTRY>@<digest>", or an author's
+#       container as written.
+#   For digest and ref, an unpublished version, or one not in the map,
+#   exits 4 with iris_env_ref's message on standard error. Each reads
+#   lib/katana.sh alone, as entries does: at <commit>, in the working tree
+#   with nothing, uncommitted edits included, or on standard input with
+#   "-". A refusal in it exits 1, and no lib/katana.sh or no digest map 3;
+#   a missing lab table doesn't matter here.
+#   bin/digest-map history [<commit>]
+#       One line each time a version first holds a value, three
+#       tab-separated fields:
+#           <env>/<n> <commit> <value>
+#       <commit> the full hash of the first commit in lib/katana.sh's
+#       history up to <commit>, HEAD unless given, whose digest map gives
+#       the version <value>; in commit order, then the map's. A version's
+#       first line is the commit where it first appeared, and its first
+#       line whose value isn't "unpublished" the one that published it.
+#       Every commit is read by the grammar below in one process, so a
+#       padded line in any commit is refused (exit 1, naming the commit)
+#       rather than counted; a commit with no lib/katana.sh or no map adds
+#       nothing.
+#
 # The tables' one writer (#279), for tests/bin/lib.sh's table helpers and
 # bin/outside-folder's katana_norm:
 #   bin/digest-map set <file> <table> <key> <value>
@@ -83,6 +117,7 @@
 #      lib/katana.sh (before #122): one line on standard error naming it;
 #      a refusal takes precedence
 #   2  bad usage, an unknown commit, or no lib/katana.sh beside the tool
+#   4  author, digest or ref: the answer is no, as above
 #
 # Kept until every caller moves to entries, then removed (#286), and run on
 # standard input only, as before #276:
@@ -99,6 +134,7 @@
 
 usage() {
     echo "usage: bin/digest-map entries [--authors] [<commit> | -] | bin/digest-map pin <commit> [<file>] | bin/digest-map set <file> <table> <key> <value> | bin/digest-map remove <file> <table> <key> | bin/digest-map list [--authors] | bin/digest-map pin  (the last two read standard input)" >&2
+    echo "       bin/digest-map author|digest|ref <env>/<n> [<commit> | -] | bin/digest-map history [<commit>]" >&2
     exit 2
 }
 
@@ -265,6 +301,7 @@ case "$*" in
 esac
 case "$1" in
     entries | pin | set | remove) ;;
+    author | digest | ref | history) ;;
     list) [ -n "$mode" ] || usage ;;
     *) usage ;;
 esac
@@ -277,6 +314,84 @@ if [ "$mode" = legacy ]; then
     legacy "$1" "$([ "$*" = "list --authors" ] && echo yes)"
     exit
 fi
+
+# read_map [<commit> | -]: lib/katana.sh's digest map at <commit>, in the
+# working tree with nothing, or on standard input with "-", into
+# IRIS_ENV_DIGESTS, so lib/katana.sh's own helpers answer from it. A
+# refusal exits 1, and no lib/katana.sh or no digest map exits 3, as
+# entries does; a missing lab table doesn't matter here.
+read_map() {
+    local commit file n table key value
+    case "$1" in
+        -) parse - "standard input" entries ;;
+        "")
+            if [ -f "$root/lib/katana.sh" ]; then
+                parse lib/katana.sh lib/katana.sh entries < "$root/lib/katana.sh"
+            else
+                missing="digest-map: the working tree has no lib/katana.sh"$'\n'
+            fi ;;
+        *)
+            commit="$(commit_of "$1")" || exit 2
+            if git -C "$root" cat-file -e "$commit:lib/katana.sh" 2> /dev/null; then
+                parse lib/katana.sh "lib/katana.sh at ${commit:0:12}" entries < <(git -C "$root" cat-file blob "$commit:lib/katana.sh")
+            else
+                missing="digest-map: ${commit:0:12} has no lib/katana.sh"$'\n'
+            fi ;;
+    esac
+    [[ "$missing" == *"no ${NOUN[digests]},"* || "$missing" == *" has no lib/katana.sh"* ]] || missing=""
+    [ -z "$refused$missing" ] || finish
+    IRIS_ENV_DIGESTS=()
+    while IFS=$'\t' read -r file n table key value; do
+        [ "$table" != digests ] || IRIS_ENV_DIGESTS[$key]="$value"
+    done <<< "$out"
+    out=""
+}
+
+# One version's questions, answered by lib/katana.sh's own helpers.
+case "$1" in
+    author | digest | ref)
+        [ $# -ge 2 ] && [ $# -le 3 ] || usage
+        version="$2"
+        [[ "$version" =~ ^[A-Za-z0-9._:/@+][A-Za-z0-9._:/@+-]*$ ]] || usage
+        case "${3-}" in --*) usage ;; esac
+        read_map "${3-}"
+        if [ "$1" = author ]; then
+            # Not in the map: iris_env_ref says so.
+            [ -n "${IRIS_ENV_DIGESTS[$version]+set}" ] || { iris_env_ref "$version" > /dev/null; exit 4; }
+            iris_is_author_env "${IRIS_ENV_DIGESTS[$version]}" || exit 4
+            exit 0
+        fi
+        ref="$(iris_env_ref "$version")" || exit 4
+        if [ "$1" = ref ]; then echo "$ref"; else echo "${ref#*@}"; fi
+        exit 0 ;;
+    history)
+        [ $# -le 2 ] || usage
+        case "${2-}" in -*) usage ;; esac
+        commit="$(commit_of "${2:-HEAD}")" || exit 2
+        declare -A held=()
+        lines=""
+        # Every commit's file through one git process, so it stays fast on
+        # the Windows mount: a "<commit> <size>" line, then <size> bytes
+        # and a newline; a commit with no lib/katana.sh is "<...> missing".
+        export LC_ALL=C
+        while IFS=' ' read -r c size; do
+            [ "$size" != missing ] || continue
+            IFS= read -r -d '' -N "$size" blob
+            IFS= read -r _
+            out="" missing=""
+            # A commit with no map yet adds nothing.
+            parse lib/katana.sh "lib/katana.sh at ${c:0:12}" entries < <(printf '%s' "$blob")
+            while IFS=$'\t' read -r file n table key value; do
+                [ "$table" = digests ] && [ -z "${held[$key$'\t'$value]-}" ] || continue
+                held[$key$'\t'$value]=1
+                lines+="$key"$'\t'"$c"$'\t'"$value"$'\n'
+            done <<< "$out"
+        done < <(git -C "$root" log --reverse --format='%H:lib/katana.sh %H' "$commit" -- lib/katana.sh |
+            git -C "$root" cat-file --batch='%(rest) %(objectsize)')
+        out="$lines" missing=""
+        finish
+        exit ;;
+esac
 
 # set and remove (#279): parse rewrites the file's text as it reads it.
 if [ "$1" = set ] || [ "$1" = remove ]; then
