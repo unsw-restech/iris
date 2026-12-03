@@ -214,13 +214,14 @@ commit no-newline
 expect fail "$scratch/no-newline" "$name"
 
 # A copy's katana.sh that differs from a lib/katana.sh bin/digest-map can't
-# read, here one with no digest map, fails naming the file, the commit and
-# the tool's own message, not as a copy to make again.
+# read, here one with no tables, fails naming the file and the tool's own
+# message, which bin/libcopy gets by asking for lib/katana.sh at the commit
+# the copy records, so it names that commit; not as a copy to make again.
 copied unreadable
 echo "# a fix" >> "$scratch/unreadable/workflows/seg/lib/katana.sh"
 commit unreadable
 expect fail "$scratch/unreadable" "$name"
 source=$(git -C "$scratch/unreadable" rev-parse --short=12 HEAD~2)
 out="$("$scratch/unreadable/bin/check" "$name" 2>&1)"
-grep -q "workflows/seg/lib/katana.sh: can't read lib/katana.sh at $source's digest map: digest-map: .*no digest map" <<< "$out" ||
+grep -q "workflows/seg/lib/katana.sh: can't read lib/katana.sh at $source's digest map: digest-map: lib/katana.sh at $source has no digest map" <<< "$out" ||
     { echo "unreadable: the message doesn't name the file, the commit and bin/digest-map's message"; echo "$out" | sed 's/^/  /'; }
