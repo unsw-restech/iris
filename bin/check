@@ -26,14 +26,14 @@
 #                       when every tests/bin test covers a changed file,
 #                       as for a change to bin/check, it runs nothing and
 #                       exits 2, sending the run to a full bin/check
-# Neither records a pass: commit on a full run.
+#   bin/check --again   every check, even on a tree a full run passed
+# Neither <text> nor --changed records a pass: commit on a full run.
 #
 # A full run that passes records the tree it checked for .githooks/pre-push
 # (bin/check-passed says why). A full run on a tree a full run already
 # passed runs the rules over the tree alone, as --changed runs them, and
 # skips every slow check, since the same files give the same result; it
 # says so first, and records its pass like any full run.
-#   bin/check --again   a full run that skips nothing
 #
 # The Python tests, lib/tests once and then each workflow's tests/, run on
 # CPU in containers through bin/envrun, whose header says how it pulls

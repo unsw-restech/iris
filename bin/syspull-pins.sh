@@ -1,5 +1,6 @@
 #!/bin/bash
-# bin/syspull's container check, sent on stdin to `bash -s` on Katana:
+# bin/syspull's container check, its remote side, sent on stdin to
+# `bash -s` on Katana:
 #
 #   bash -s -- <system clone> <commit>
 #

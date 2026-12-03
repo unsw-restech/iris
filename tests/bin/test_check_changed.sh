@@ -6,7 +6,7 @@
 # check name it lacks, no pass recorded for .githooks/pre-push, and a
 # change every test covers sent to a full run; and a full bin/check on a
 # tree a full run already passed, which runs the rules alone and records
-# its pass, and core.hooksPath held to .githooks.
+# its pass unless --again, and core.hooksPath held to .githooks.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_check_changed.sh
@@ -238,7 +238,9 @@ git -C "$site" -c user.name=t -c user.email=t@t commit -q -m fixture
 git -C "$site" update-ref refs/remotes/origin/main HEAD
 # Unset GITHUB_EVENT_NAME, so in a pull request's CI run bin/run-proof
 # --check doesn't take the fixture for that pull request.
-changed() { out="$(cd "$site" && env -u GITHUB_EVENT_NAME PATH="$scratch/path:$PATH" bin/check --changed 2>&1)"; code=$?; }
+# full [<arg>]: runs bin/check in the site, its output to $out.
+full() { out="$(cd "$site" && env -u GITHUB_EVENT_NAME PATH="$scratch/path:$PATH" bin/check "$@" 2>&1)"; code=$?; }
+changed() { full --changed; }
 ran_fail() { grep -qxF "FAIL: $1" <<< "$out" || fail "--changed $case: no FAIL: $1"; }
 no_fail() { ! grep -qxF "FAIL: $1" <<< "$out" || fail "--changed $case: FAIL: $1"; }
 
@@ -310,7 +312,6 @@ git -C "$site" checkout -q -- guide/index.html
 # A full run on a tree a full run passed runs the rules over the tree and
 # no slow check: test_boom.sh, which always fails, stays quiet, while the
 # untracked file's rule, which reads what the tree doesn't hold, still runs.
-full() { out="$(cd "$site" && env -u GITHUB_EVENT_NAME PATH="$scratch/path:$PATH" bin/check "$@" 2>&1)"; code=$?; }
 case="a full run on a passed tree"
 (cd "$site" && bin/check-passed --record "$(bin/tracked-tree)")
 full
@@ -318,7 +319,7 @@ full
 grep -qF "A full run already passed on tree" <<< "$out" || fail "$case: no line saying the tree passed before: $out"
 ! grep -q "^FAIL: " <<< "$out" || fail "$case: ran a slow check: $out"
 [ "$(tail -n1 <<< "$out")" = "All checks passed." ] || fail "$case: last line: $(tail -n1 <<< "$out")"
-[ "$(grep -c "^$(cd "$site" && bin/tracked-tree) " "$(git -C "$site" rev-parse --path-format=absolute --git-common-dir)/iris/check-passed")" = 2 ] ||
+[ "$(grep -c "^$(cd "$site" && bin/tracked-tree) " "$site/.git/iris/check-passed")" = 2 ] ||
     fail "$case: the pass isn't recorded again"
 echo 'stray' > "$site/stray.txt"
 full
@@ -326,6 +327,16 @@ full
 grep -qxF "FAIL: untracked file the checks can't see (git add -N it)" <<< "$out" || fail "$case, an untracked file: its rule didn't run: $out"
 ! grep -qxF "FAIL: boom test" <<< "$out" || fail "$case, an untracked file: ran a slow check"
 rm "$site/stray.txt"
+# --again on that tree runs the slow checks: test_boom.sh fails. A stub
+# bin/envrun keeps the Python tests' containers out, and the tree with it
+# is recorded as passed, so only --again can run them.
+case="--again on a passed tree"
+printf '#!/bin/bash\n' > "$site/bin/envrun"
+(cd "$site" && bin/check-passed --record "$(bin/tracked-tree)")
+full --again
+! grep -qF "A full run already passed" <<< "$out" || fail "$case: took the repeat path"
+grep -qxF "FAIL: boom test" <<< "$out" || fail "$case: the slow checks didn't run: $(tail -n3 <<< "$out")"
+git -C "$site" checkout -q -- bin/envrun
 
 case="core.hooksPath"
 git -C "$site" config core.hooksPath "$site/.githooks"
