@@ -1,8 +1,8 @@
 #!/bin/bash
-# bin/check's module command folder check against throwaway repos, each
-# with its own copy of bin/check. The check reads git's index, since a
-# clone with core.symlinks off checks links out as plain files. Prints
-# each failed case and nothing on success, so bin/check can run it.
+# bin/check's module command folder check against throwaway repos. The
+# check reads git's index, since a clone with core.symlinks off checks
+# links out as plain files. Prints each failed case and nothing on
+# success, so bin/check can run it.
 #
 #   tests/bin/test_module_commands.sh
 #
@@ -13,6 +13,8 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
+name="module commands are iris-view and iris-compare linked into bin/"
+
 # repo <pass|fail> <name> [<link>=<target>...]: the check over a repo in
 # $scratch/<name> holding bin/iris-view, bin/iris-compare and
 # bin/iris-rebuild, and module/bin with each <link> pointing at <target>
@@ -22,7 +24,6 @@ repo() {
     shift 2
     git init -q "$dir"
     mkdir -p "$dir/bin" "$dir/module/bin"
-    cp bin/check "$dir/bin/check"
     for link in iris-view iris-compare iris-rebuild; do echo '#!/bin/bash' > "$dir/bin/$link"; done
     for pair in "$@"; do
         link="${pair%%=*}"; target="${pair#*=}"
@@ -31,7 +32,7 @@ repo() {
         fi
     done
     git -C "$dir" add -A
-    expect "$want" "$dir" "module commands are"
+    expect "$want" "$dir" "$name"
 }
 
 good=(iris-view=../../bin/iris-view iris-compare=../../bin/iris-compare)

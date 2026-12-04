@@ -4,8 +4,9 @@
 # to the workflow's folder after the proof's commit fails, a library copy
 # update and an environment version move among them; so does a changed
 # workflow with no proof. Run as CI runs it, it checks only a pull request,
-# so a push, to main or anywhere, is never checked. Prints each failed case
-# and nothing on success, so bin/check can run it.
+# so a push, to main or anywhere, is never checked; bin/check's rule, which
+# runs it, passes and fails as it does. Prints each failed case and nothing
+# on success, so bin/check can run it.
 #
 #   tests/bin/test_run_proof_check.sh
 #
@@ -14,6 +15,9 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
+. tests/bin/lib.sh
+
+name="run proofs of the workflows a pull request changes"
 
 commit() {
     git -C "$scratch/$1" add -A
@@ -59,8 +63,8 @@ EOF
     commit "$1" "seg's run proof"
 }
 
-# expect <pass|fail> <name> <args>...: runs the check in repo <name>.
-expect() {
+# proof <pass|fail> <name> <args>...: runs bin/run-proof --check in repo <name>.
+proof() {
     local want="$1" name="$2" out rc
     shift 2
     out="$("$scratch/$name/bin/run-proof" --check "$@" 2>&1)"
@@ -82,7 +86,7 @@ make_repo current
 echo "print(2)" > "$scratch/current/workflows/seg/src/run.py"
 commit current "seg's fix"
 prove current
-expect pass current origin/main
+proof pass current origin/main
 # As CI runs it on a pull request: against origin/<base branch>.
 out="$(GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main "$scratch/current/bin/run-proof" --check 2>&1)" ||
     echo "current: failed as a pull request's CI run: $out"
@@ -98,7 +102,7 @@ for change in code library-copy environment; do
         environment) printf '%s\n' 'script: |' '  IRIS_ENV_VERSION=ct/2' > "$r/form.yml.erb" ;;
     esac
     commit "after-$change" "seg after its proof"
-    expect fail "after-$change" origin/main
+    proof fail "after-$change" origin/main
     out="$("$scratch/after-$change/bin/run-proof" --check origin/main 2>&1)"
     case "$change" in
         code) f=src/run.py ;; library-copy) f=lib/copied-from ;; environment) f=form.yml.erb ;;
@@ -109,11 +113,16 @@ for change in code library-copy environment; do
         echo "after-$change: passed as a pull request's CI run"
 done
 
+# bin/check's rule runs this clone's bin/run-proof --check over the tree,
+# as CI runs it on a pull request.
+GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main expect pass "$scratch/current" "$name"
+GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main expect fail "$scratch/after-code" "$name"
+
 # A pull request changing seg with no proof fails.
 make_repo unproved
 echo "print(2)" > "$scratch/unproved/workflows/seg/src/run.py"
 commit unproved
-expect fail unproved origin/main
+proof fail unproved origin/main
 
 # A proof whose commit isn't in the branch's history, as after a rebase,
 # fails.
@@ -126,7 +135,7 @@ git -C "$scratch/rebased" checkout -q pr
 echo "print(9)" > "$scratch/rebased/workflows/seg/src/run.py"
 commit rebased "the rewritten commit"
 prove rebased "$gone"
-expect fail rebased origin/main
+proof fail rebased origin/main
 
 # A workflow with no library copy writes no run record, so needs no proof,
 # and a pull request leaving seg alone needs none of seg.
@@ -134,7 +143,7 @@ make_repo elsewhere
 echo "script: | # changed" > "$scratch/elsewhere/workflows/hello/form.yml.erb"
 echo "# changed" > "$scratch/elsewhere/README.md"
 commit elsewhere
-expect pass elsewhere origin/main
+proof pass elsewhere origin/main
 
 # Only a pull request is checked: a push, to main or a branch, is not, nor
 # is a run outside CI, however stale the proof.
