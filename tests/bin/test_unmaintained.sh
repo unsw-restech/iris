@@ -1,8 +1,8 @@
 #!/bin/bash
 # bin/check's unmaintained-workflow check against throwaway site trees,
-# since no real workflow is unmaintained. Each tree gets its own copy of
-# bin/check, which checks the tree it sits in. Prints each failed case and
-# nothing on success, so bin/check can run it.
+# since no real workflow is unmaintained, each checked by bin/check
+# --tree. Prints each failed case and nothing on success, so bin/check can
+# run it.
 #
 #   tests/bin/test_unmaintained.sh
 #
@@ -50,7 +50,7 @@ demotion() {
     local want="$1" name="$2"
     shift 2
     make_tree "$name" "$@"
-    expect "$want" "$scratch/$name" "unmaintained workflows have"
+    expect "$want" "$scratch/$name" "unmaintained workflows have no Run button, card, live form or manifest"
 }
 
 demotion pass demoted

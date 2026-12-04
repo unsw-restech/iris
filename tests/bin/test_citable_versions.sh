@@ -19,7 +19,7 @@ page() {
     site_tree "$tree" some-workflow:ct-lab:active
     printf '%s\n' '  <details id="cite">' '    <summary>Cite this workflow</summary>' \
         "$3" '  </details>' >> "$tree/workflows/some-workflow/index.html"
-    expect "$1" "$scratch/$2" "citable versions on"
+    expect "$1" "$scratch/$2" "citable versions on workflow pages"
 }
 
 doi='<a href="https://doi.org/10.48546/workflowhub.workflow.1234.1">10.48546/workflowhub.workflow.1234.1</a>'

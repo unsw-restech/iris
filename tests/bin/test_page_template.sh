@@ -1,7 +1,7 @@
 #!/bin/bash
-# bin/check's page template rules against throwaway trees: a copy of
-# bin/check and of templates/workflow-page.html in a scratch folder checks
-# the workflow pages beside them. A page is the template with every
+# bin/check's page template rules against throwaway trees, each holding a
+# copy of templates/workflow-page.html and checked by bin/check --tree,
+# which checks its workflow pages against it. A page is the template with every
 # placeholder filled, then broken in one way. Prints each failed case and
 # nothing on success, so bin/check can run it.
 #
@@ -22,7 +22,7 @@ filled() {
         -e 's/{{TODO:[^}]*}}/Text the author wrote./g' templates/workflow-page.html
 }
 
-# A tree in $scratch/<name> holding bin/check, the template and a site
+# A tree in $scratch/<name> holding the template and a site
 # with seg, a workflow with a form and the filled template as its page;
 # hello-world, with a form and its own styles; and later, a Planned
 # workflow with a page and no form.
