@@ -12,7 +12,7 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 
 commit() {
     git -C "$scratch/$1" add -A

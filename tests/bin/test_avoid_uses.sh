@@ -142,7 +142,6 @@ name="new glossary Avoid word still used"
 make_site() {
     local tree="$scratch/$1"
     site_tree "$tree"
-    cp bin/avoid-uses "$tree/bin/"
     glossary "$tree" "Stack"
     echo "Review the batch." > "$tree/notes.md"
     commit "$tree" fixture
@@ -153,7 +152,7 @@ make_site() {
 case="check"
 make_site used
 expect fail "$scratch/used" "$name"
-out="$("$scratch/used/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/used" "$name" 2>&1)"
 grep -qF 'notes.md:1: "batch", the Avoid word of Image set' <<< "$out" || fail "the failure doesn't name the use: $out"
 
 make_site reworded
@@ -162,23 +161,26 @@ expect pass "$scratch/reworded" "$name"
 
 # A use kept on purpose, as <word>:<path>, passes and covers that file only;
 # the pair fails once the file no longer uses the word, or no _Avoid_ list
-# names it.
-kept() { sed -i "s|^new_avoid_kept=()\$|new_avoid_kept=(\"$2\")|" "$scratch/$1/bin/check"
-    grep -qxF "new_avoid_kept=(\"$2\")" "$scratch/$1/bin/check" || fail "bin/check has no new_avoid_kept=() line"; }
+# names it. The list is in bin/check, so a scratch clone holding a copy of
+# bin/check listing the pair, and the tool its rule calls, runs the rule
+# over the tree, through expect_kept <pass|fail> <name>.
+kept="$scratch/kept-clone"
+mkdir -p "$kept/bin"
+cp bin/check bin/avoid-uses "$kept/bin/"
+sed -i 's|^new_avoid_kept=()$|new_avoid_kept=("batch:notes.md")|' "$kept/bin/check"
+grep -qxF 'new_avoid_kept=("batch:notes.md")' "$kept/bin/check" || fail "bin/check has no new_avoid_kept=() line"
+expect_kept() { _CHECK="$kept/bin/check" expect "$1" "$scratch/$2" "$name"; }
 make_site kept
-kept kept batch:notes.md
-expect pass "$scratch/kept" "$name"
+expect_kept pass kept
 echo "Another batch." > "$scratch/kept/more.md"
 git -C "$scratch/kept" add -A
-expect fail "$scratch/kept" "$name"
+expect_kept fail kept
 make_site kept-reworded
-kept kept-reworded batch:notes.md
 echo "Review the pull requests." > "$scratch/kept-reworded/notes.md"
-expect fail "$scratch/kept-reworded" "$name"
+expect_kept fail kept-reworded
 make_site kept-unlisted
-kept kept-unlisted batch:notes.md
 glossary "$scratch/kept-unlisted" "Stack"
-expect fail "$scratch/kept-unlisted" "$name"
+expect_kept fail kept-unlisted
 
 # With no origin/main there is no base, so nothing is new.
 make_site no-main

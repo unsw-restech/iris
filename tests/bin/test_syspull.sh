@@ -8,7 +8,7 @@
 # bin/check name: syspull test
 
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 fake="$(mktemp -d)"
 trap 'rm -rf "$fake"' EXIT
 

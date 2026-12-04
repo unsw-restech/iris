@@ -1,5 +1,5 @@
 #!/bin/bash
-# tests/bin/lib.sh's digest_map and digest_map_add on scratch copies of
+# tests/bin/tables.sh's digest_map and digest_map_add on scratch copies of
 # lib/katana.sh: the map ends up holding exactly the entries given, the
 # tools version is set when asked, and each helper fails, naming the file,
 # when the map or the tools version line isn't there, so a fixture can't
@@ -23,7 +23,7 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 
 a=sha256:$(printf 'a%.0s' {1..64})
 f="$scratch/katana.sh"
@@ -33,7 +33,7 @@ real="$scratch/real.sh"
 katana_copy "$real" || exit 1
 fail() { echo "digest map helper: $*"; }
 # map_of <file>: the lines between the map's opening line and its ")",
-# read here on its own rather than through lib.sh's, so the check doesn't
+# read here on its own rather than through tables.sh's, so the check doesn't
 # share the code it checks.
 map_of() { sed -n '/^declare -gA IRIS_ENV_DIGESTS=($/,/^)$/p' "$1" | sed '1d;$d'; }
 

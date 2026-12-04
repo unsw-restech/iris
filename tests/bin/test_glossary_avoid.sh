@@ -53,6 +53,6 @@ make_glossary literal-clean $'**Script**:\nOne file of code, run as axb.\n_Avoid
 expect pass "$scratch/literal-clean" "$name"
 
 # The failure names the line, the term and the word.
-out="$("$scratch/own-word/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/own-word" "$name" 2>&1)"
 grep -qF "GLOSSARY.md:8: Minting's definition uses its own Avoid word \"publishing\"" <<< "$out" ||
     { echo "own-word: the failure doesn't name the line, term and word:"; echo "$out" | sed 's/^/  /'; }

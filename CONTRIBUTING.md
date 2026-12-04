@@ -57,7 +57,8 @@ iris/
 ├── ruff.toml                         # The Python lint rules bin/check applies
 ├── bin/
 │   ├── avoid-uses                    # List every use of a GLOSSARY.md Avoid word in files or a ticket's text, or of one a branch adds (bin/check runs it)
-│   ├── check                         # Every check to pass before committing
+│   ├── check                         # Every check to pass before committing: the runner, the tests/bin loop and the slow checks
+│   ├── check.d/<concern>.sh          # bin/check's concern files: each concern's rules over the tree, sourced by bin/check
 │   ├── check-passed                  # Record the tree a full bin/check passed on; say whether a commit's tree passed (pre-push runs it)
 │   ├── ciwait                        # Wait for a pushed commit's CI runs, check, containers or the fork's (desktop)
 │   ├── digest-map                    # The one reader and writer of lib/katana.sh's two tables as text, the digest map and the lab table, in lib/katana.sh and every library copy, at a commit or in the working tree: lists their entries, answers a version's questions and history, sets and removes entries, and pins authors' containers by digest
@@ -116,6 +117,8 @@ iris/
         ├── run-proof.json            # Its run proof, from a test-instance run (bin/run-proof), once it has one
         └── tests/                    # This workflow's own tests: its synthetic-dataset run and its form tests (see AGENTS.md)
 ```
+
+`bin/check` runs two kinds of check. A **rule over the tree** reads the files, git's index and history, and takes seconds; each sits in a **concern file**, `bin/check.d/<concern>.sh`, with the other rules of its concern (`site.sh`, which also holds the site model the others query, `links.sh`, `forms.sh` and so on), and `bin/check --tree <dir>` runs the rules over another tree, as the fixture tests in `tests/bin/` do. A **slow check** runs a tool over the repo, shellcheck, actionlint, ruff, the Python tests and each `tests/bin` test, and stays in `bin/check` itself. `bin/check`'s header says how a rule is written.
 
 Plain static HTML — no build step, no dependencies. The landing page keeps its styles inline; the workflow detail pages and the guide share `assets/iris.css`. The `hello-world` page has its own styles — it's a deliberate variant, not a copy, so don't fold it into the shared sheet.
 

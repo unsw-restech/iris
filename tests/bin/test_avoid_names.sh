@@ -65,7 +65,7 @@ expect fail "$scratch/shared-instance-wrapped" "$name"
 # A failure names the line a phrase starts on, and a deleted tracked file
 # is skipped.
 make_tree line-number lib/katana.sh "$(printf 'one\ntwo\n# the shared\n# instance')"
-out="$("$scratch/line-number/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/line-number" "$name" 2>&1)"
 grep -qF 'lib/katana.sh:3: shared instance' <<< "$out" || { echo "line-number: wrong line"; echo "$out" | sed 's/^/  /'; }
 make_tree deleted lib/gone.sh 'echo gone'
 rm "$scratch/deleted/lib/gone.sh"

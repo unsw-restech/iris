@@ -25,7 +25,7 @@ manifest_tree() {
 failure_says() {
     local case="$1" want out
     shift
-    out="$("$scratch/$case/bin/check" "$name" 2>&1)"
+    out="$(bin/check --tree "$scratch/$case" "$name" 2>&1)"
     for want in "$@"; do
         grep -qF -- "$want" <<< "$out" || { echo "$case: the failure doesn't say $want:"; echo "$out" | sed 's/^/  /'; }
     done

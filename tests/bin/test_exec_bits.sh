@@ -76,3 +76,13 @@ grep -qF 'git update-index --chmod=+x bin/new-tool' <<< "$out" ||
     fail "pre-commit's refusal of a script added with -N doesn't give the fix: $out"
 git -C "$repo" update-index --chmod=+x bin/new-tool
 [ -z "$(cd "$repo" && bin/exec-bits)" ] || fail "bin/exec-bits still lists a script added with -N and set 100755"
+
+# A concern file, bin/check.d/<concern>.sh, is sourced by bin/check, never
+# run by path, so it stays 100644, tracked or untracked.
+mkdir -p "$repo/bin/check.d"
+printf 'check "a rule" true\n' > "$repo/bin/check.d/site.sh"
+printf 'check "another rule" true\n' > "$repo/bin/check.d/links.sh"
+git -C "$repo" add bin/check.d/site.sh
+out="$(cd "$repo" && bin/exec-bits)"
+[ -z "$out" ] || fail "bin/exec-bits listed a concern file: $out"
+git -C "$repo" commit -qm concern > /dev/null 2>&1 || fail "pre-commit refused a concern file left 100644"

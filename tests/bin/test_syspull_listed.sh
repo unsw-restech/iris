@@ -11,7 +11,7 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 fake="$(mktemp -d)"
 trap 'rm -rf "$fake"' EXIT
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 
 # The listing names origin/main as $fake/main holds it, first, as Katana's
 # side of bin/syspull does. A file named ssh-down makes it fail as ssh does.

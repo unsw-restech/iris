@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's lab-section check against throwaway site trees. Each tree
-# gets its own copy of bin/check, which checks the tree it sits in. Prints
+# is checked by bin/check --tree. Prints
 # each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_lab_sections.sh

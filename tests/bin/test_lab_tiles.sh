@@ -1,6 +1,6 @@
 #!/bin/bash
-# bin/check's lab-tile check against throwaway site trees. Each tree gets
-# its own copy of bin/check, which checks the tree it sits in. Prints each
+# bin/check's lab-tile check against throwaway site trees. Each tree is
+# checked by bin/check --tree. Prints each
 # failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_lab_tiles.sh
@@ -29,7 +29,7 @@ tiles() {
     out="$(expect "$want" "$tree" "$name")"
     [ -z "$out" ] || { echo "$out"; return; }
     [ "$want" = fail ] || return 0
-    out="$("$tree/bin/check" "$name" 2>&1)"
+    out="$(bin/check --tree "$tree" "$name" 2>&1)"
     grep -qF -- "$3" <<< "$out" || { echo "$2: doesn't say \"$3\""; echo "$out" | sed 's/^/  /'; }
     [ -z "$5" ] || ! grep -qF -- "$5" <<< "$out" || { echo "$2: says \"$5\""; echo "$out" | sed 's/^/  /'; }
 }

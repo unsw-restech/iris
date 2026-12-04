@@ -71,7 +71,7 @@
 #       <file> at <commit>, lib/katana.sh unless given, or with no
 #       arguments the file on standard input, printed with each digest map
 #       line naming an author's container written as its digest alone, as
-#       main pins it (the review batch's copy, tests/bin/lib.sh's
+#       main pins it (the review batch's copy, tests/bin/tables.sh's
 #       katana_copy).
 #   bin/digest-map set <file> <table> <key> <value>
 #       Sets <key> to <value> in <table>, "digests" or "labs": rewrites the
@@ -137,7 +137,9 @@ usage() {
     exit 2
 }
 
-root="$(dirname "$(readlink -f "$0")")/.."
+# The clone this script sits in, or the tree IRIS_TREE names, as bin/check
+# sets it to the tree its rules read.
+root="${IRIS_TREE:-$(dirname "$(readlink -f "$0")")/..}"
 katana="$root/lib/katana.sh"
 
 # Each table by its name in the output: the line that opens it, what a
