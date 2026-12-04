@@ -223,19 +223,6 @@ shell_files() {
     done
 }
 
-# The concern files, from this clone whatever tree the rules read:
-# site.sh first, since it holds the site model other concerns' rules
-# query, then the rest in name order.
-concern_files=()
-[ ! -f "$check_home/bin/check.d/site.sh" ] || concern_files+=("$check_home/bin/check.d/site.sh")
-for f in "$check_home"/bin/check.d/*.sh; do
-    [ -f "$f" ] && [ "${f##*/}" != site.sh ] && concern_files+=("$f")
-done
-for f in "${concern_files[@]}"; do
-    # shellcheck source=/dev/null
-    . "$f"
-done
-
 # The site model: the catalogue's cards, the CONTRIBUTING tier table, the
 # site's pages and the imaging forms, each parsed once here and queried by
 # the rules below as tab-separated lines. A tree without a file has none
@@ -321,6 +308,21 @@ tiers() { [ -z "$site_tiers" ] || printf '%s\n' "$site_tiers"; }
 pages() { [ -z "$site_pages" ] || printf '%s\n' "$site_pages"; }
 workflow_pages() { pages | grep '^workflows/'; }
 imaging_forms() { [ -z "$site_imaging_forms" ] || printf '%s\n' "$site_imaging_forms"; }
+
+# The concern files, from this clone whatever tree the rules read:
+# site.sh first, since it holds the site model other concerns' rules
+# query, then the rest in name order. They are sourced after the site
+# model above, which site.sh takes over, so a concern's rules can move
+# here before the model does.
+concern_files=()
+[ ! -f "$check_home/bin/check.d/site.sh" ] || concern_files+=("$check_home/bin/check.d/site.sh")
+for f in "$check_home"/bin/check.d/*.sh; do
+    [ -f "$f" ] && [ "${f##*/}" != site.sh ] && concern_files+=("$f")
+done
+for f in "${concern_files[@]}"; do
+    # shellcheck source=/dev/null
+    . "$f"
+done
 
 # The site is served from the /iris/ subpath, so every link is relative
 # (../../ from a workflow page).
