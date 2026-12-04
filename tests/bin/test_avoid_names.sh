@@ -13,7 +13,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
-name="name uses a glossary Avoid word"
+name="name uses a glossary Avoid word (see GLOSSARY.md)"
 
 # make_tree <name> <file> <line>: a passing site with <line> in <file>.
 make_tree() {

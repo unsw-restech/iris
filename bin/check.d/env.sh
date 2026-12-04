@@ -1,6 +1,9 @@
 # bin/check's environment rules, sourced by bin/check (its header says how
 # a concern file registers its rules): Katana's constants, the environment
 # versions in lib/katana.sh's digest map and the published Dockerfiles.
+# tests/bin/test_katana_constants.sh and tests/bin/test_env_versions.sh run
+# them on fixture trees.
+# shellcheck disable=SC2154 # check_home is set by bin/check
 
 # lib/katana.sh holds Katana's constants for every script that can source
 # bash. The copies that must stay literal agree with it: a form's Ruby

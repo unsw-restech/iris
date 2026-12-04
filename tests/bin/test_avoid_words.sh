@@ -13,7 +13,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
-name="page uses a glossary Avoid word"
+name="page uses a glossary Avoid word (see GLOSSARY.md)"
 
 # make_page <name> <line>: a passing site whose guide page holds <line>.
 make_page() {

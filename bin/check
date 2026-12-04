@@ -324,9 +324,6 @@ for f in "${concern_files[@]}"; do
     . "$f"
 done
 
-# The site is served from the /iris/ subpath, so every link is relative
-# (../../ from a workflow page).
-check "root-absolute links" grep -rn 'href="/' . --include=*.html
 check "dead placeholder cards" grep -n 'href="#"' index.html
 # Most checks read git's index (git grep, git ls-files), so they skip a
 # file not yet added, and a run before committing passes on it: #167's new
@@ -347,25 +344,6 @@ hooks_path() {
 }
 check "core.hooksPath is .githooks" hooks_path
 
-check "pre-transfer repo URL" grep -rn 'github\.com/PatrickTung/iris\|https://patricktung\.github\.io/iris' . --exclude-dir=.git --exclude-dir=_archive --exclude=AGENTS.md --exclude=check
-# patricktung-unsw is also a workflow author's account, so a digest map
-# line, in lib/katana.sh or a workflow's library copy of it, naming its
-# own container, whole, which an author's pull request pins until the
-# review batch copies it, passes (#201); pre-push refuses one in
-# lib/katana.sh on main, and #256 has it refuse one in a copy too. The
-# lines passed are exactly those bin/digest-map entries --authors lists,
-# by file and line (#282); while the tool refuses a line, it lists none.
-# Any other mention fails, except in AGENTS.md, this file and the rule's
-# own test, which name the account to describe it.
-stale_account() {
-    local authors
-    authors=$("$check_home/bin/digest-map" entries --authors 2>/dev/null | cut -f1,2 | sed 's|^|./|; s|\t|:|; s|$|:|')
-    grep -rn 'patricktung-unsw\|ares-pages' . --exclude-dir=.git --exclude=AGENTS.md --exclude=check --exclude=test_stale_account.sh |
-        awk 'NR == FNR { if ($0 != "") exempt[$0] = 1; next }
-            { split($0, f, ":"); if (!((f[1] ":" f[2] ":") in exempt)) print }' <(printf '%s\n' "$authors") - || true
-}
-check "stale account or old repo" stale_account
-check "wrong WorkflowHub project; ours is 472" grep -rn 'workflowhub.eu/projects/24' . --include=*.html
 # Commit messages carry no AI attribution from any tool: a Co-authored-by
 # trailer makes an AI tool's account a GitHub contributor, and removing one
 # means rewriting history, so every such trailer fails, human ones included.
@@ -401,15 +379,6 @@ non_ascii_ps1() {
         xargs -0 -r perl -ne 'if (/[^\x00-\x7f]/) { print "$ARGV\n"; close ARGV }'
 }
 check "non-ASCII in PowerShell scripts" non_ascii_ps1
-
-usage_tags() {
-    local f d
-    for f in workflows/*/form.yml.erb; do
-        d=$(basename "$(dirname "$f")")
-        grep -qx "  #PBS -A iris-$d" <<< "$(tr -d '\r' < "$f")" || echo "$f: no '#PBS -A iris-$d'"
-    done
-}
-check "usage tag matches the folder" usage_tags
 
 # The library's Katana test jobs test no one workflow, so they carry a tag
 # of their own and stay out of any workflow's run count.
@@ -471,106 +440,6 @@ run_dir_names() {
 }
 check "run directory file names come from iris.rundir" run_dir_names
 
-# Print form lines that break a rule, by top-level section: no heredoc in
-# script: (every line there stays indented), no Ruby #{} in check: (it
-# collides with OpenComposer's own substitution). An imaging form's script
-# carries its entry script in one, so the rendered-form checks hold its
-# heredoc rule instead.
-form_sections() {
-    local f imaging
-    for f in workflows/*/form.yml.erb; do
-        imaging=0; grep -qxF "$f" <<< "$(imaging_forms)" && imaging=1
-        tr -d '\r' < "$f" | awk -v f="$f" -v imaging="$imaging" '
-            /^[A-Za-z_]+:/ { sec = $1 }
-            sec == "script:" && /<</ && !imaging { print f ":" NR ": heredoc in script: (build files with printf '%s\\n')" }
-            sec == "check:" && /#\{/ { print f ":" NR ": #{} in check: (use + concatenation)" }'
-    done
-}
-check "form script: and check: sections" form_sections
-
-# Ruby renders the forms as OpenComposer does; without it a rule that needs
-# it fails, so a local pass means what a CI pass does.
-need_ruby() {
-    command -v ruby > /dev/null ||
-        { echo "ruby not found: install it once with sudo apt install ruby"; return 1; }
-}
-
-# Each imaging form's rendered script, its editable_region and its page
-# hold the parts lib/tests/imaging_form.rb's header lists (ADR-0006, #161),
-# and lib/tests/test_imaging_form.rb breaks each one.
-rendered_scripts() {
-    need_ruby || return
-    # shellcheck disable=SC2046 # one word per path
-    [ -z "$(imaging_forms)" ] || ruby "$check_home/lib/tests/imaging_form.rb" $(imaging_forms)
-}
-check "imaging forms' rendered scripts" rendered_scripts
-
-# Every form's select, radio and checkbox names its default by an option's
-# label, and no script line names a checkbox or multi_select as #{:field},
-# whose line drops with nothing chosen, colon or not (#184).
-# lib/tests/form_fields.rb holds the rules and lib/tests/test_form_fields.rb
-# breaks each one.
-form_fields() {
-    need_ruby || return
-    ruby "$check_home/lib/tests/form_fields.rb" workflows/*/form.yml.erb
-}
-check "form fields" form_fields
-
-# The Ruby tests that need only Ruby and git; those needing /srv/scratch
-# (each workflow's tests/test_form.rb) run in bin/katana-test.
-ruby_tests() {
-    local t out
-    need_ruby || return
-    for t in lib/tests/test_*.rb; do
-        [ -f "$t" ] || continue
-        out="$(ruby "$t" 2>&1)" || { echo "$t:"; echo "$out" | tail -40; }
-    done
-}
-check "rendered-form tests" ruby_tests
-
-# hello-world's job runs its own clone's code too: CODE comes from
-# @apps_dir, guarded because OpenComposer re-reads the form on submit with
-# @apps_dir unset. The rendered-form checks cover the imaging forms.
-code_guard() {
-    local f form
-    for f in workflows/*/form.yml.erb; do
-        grep -qxF "$f" <<< "$(imaging_forms)" && continue
-        form="$(tr -d '\r' < "$f")"
-        grep -qxF '<% code = @apps_dir ? File.expand_path(File.join(@apps_dir, @OC_DIR_NAME)) : "" %>' <<< "$form" &&
-            grep -qxF '  CODE="<%= code %>"' <<< "$form" || echo "$f"
-    done
-}
-check "other forms set CODE from a guarded @apps_dir" code_guard
-
-# Local icon files don't resolve with an absolute apps_dir.
-manifest_icons() {
-    local f
-    for f in workflows/*/manifest.yml; do
-        grep -qE '^icon: bi-[a-z0-9-]+$' <<< "$(tr -d '\r' < "$f")" || echo "$f"
-    done
-}
-check "manifests use a built-in bi- icon" manifest_icons
-
-# OpenComposer's form writes a manifest's description into the page as raw
-# HTML, so the browser takes a <placeholder> for a tag and drops it (#220).
-# Only the parsed description counts, so a < in a YAML comment passes.
-# tests/bin/test_manifest_description.sh runs it on fixture trees.
-manifest_descriptions() {
-    need_ruby || return
-    ruby -ryaml -e '
-        ARGV.select { |f| File.file?(f) }.each do |f|
-            begin
-                manifest = YAML.safe_load(File.read(f))
-            rescue Psych::Exception => e
-                puts "#{f}: not readable as YAML: #{e.message}"
-                next
-            end
-            next unless manifest.is_a?(Hash) && manifest["description"].to_s.include?("<")
-            puts "#{f}: the description holds <, and the form treats the description as HTML; spell a placeholder {like this}"
-        end' workflows/*/manifest.yml
-}
-check "manifest descriptions hold no <" manifest_descriptions
-
 # Scripts run by path need the executable bit in git: bin/exec-bits says
 # why and holds the list, and .githooks/pre-commit refuses a commit it
 # prints for.
@@ -625,90 +494,6 @@ module_commands() {
         echo "module/bin: holds${got% }; it holds iris-view and iris-compare only"
 }
 check "module commands are iris-view and iris-compare linked into bin/" module_commands
-
-# A Markdown file's lines outside its fenced code blocks (``` or ~~~,
-# indented or not), where GitHub renders no heading and no link.
-md_prose() {
-    tr -d '\r' < "$1" | awk '/^ *(```|~~~)/ { fence = !fence; next } !fence'
-}
-
-# The anchors GitHub gives a Markdown file's headings, one per line: the
-# heading's text, with a link in it reduced to its words, lowercased, every
-# ASCII character but letters, digits, spaces, - and _ dropped, spaces
-# made -, and -1, -2 ... added to repeats. Non-ASCII is dropped too, which
-# matches GitHub for dashes but not for letters such as é: keep headings
-# that a link targets in ASCII letters.
-md_anchors() {
-    md_prose "$1" | awk '
-        !/^##?#?#?#?#? / { next }
-        {
-            h = $0; sub(/^#+ +/, "", h); sub(/ +#+ *$/, "", h)
-            gsub(/\]\([^)]*\)/, "", h)
-            h = tolower(h); gsub(/[^a-z0-9 _-]/, "", h); gsub(/ /, "-", h)
-            a = h; if (seen[h]++) a = h "-" (seen[h] - 1)
-            print a
-        }'
-}
-
-# Print $2 (a link in $1, relative to $3) if it reaches no file, or if its
-# #fragment names no id there: an id="..." in a page, a heading's anchor
-# in a Markdown file.
-resolve_link() {
-    local from="$1" link="$2" base="$3" path frag target
-    path="${link%%#*}"
-    frag=""; [[ "$link" == *"#"* ]] && frag="${link#*#}"
-    if [ -z "$path" ]; then target="$from"
-    elif [ -d "$base/$path" ] && [[ "$from" == *.md ]] && [ -z "$frag" ]; then return  # GitHub lists the folder
-    elif [ -d "$base/$path" ]; then target="$base/$path/index.html"
-    else target="$base/$path"
-    fi
-    if [ ! -f "$target" ]; then echo "$from: $link: no such file"
-    elif [ -z "$frag" ]; then :
-    elif [[ "$target" == *.md ]]; then
-        grep -qxF -- "$frag" <<< "$(md_anchors "$target")" || echo "$from: $link: no heading with that anchor"
-    elif ! grep -qF " id=\"$frag\"" "$target"; then echo "$from: $link: no id=\"$frag\""
-    fi
-}
-
-# resolve_link each link read from stdin, found in $1, relative to $2.
-resolve_each() {
-    local link
-    tr -d '\r' | sort -u | while IFS= read -r link; do resolve_link "$1" "$link" "$2"; done
-}
-
-# Every local link resolves, anchor included: relative hrefs and srcs (a
-# screenshot's <img>) in the site's pages, the relative links and #anchors
-# in every tracked Markdown file, and docs.restech.unsw.edu.au/iris/ URLs in any tracked file outside the
-# desktop tools and their tests.
-local_links() {
-    local f url
-    for f in $(pages); do
-        grep -oE '(href|src)="[^"]*"' "$f" | sed -E 's/^(href|src)="//; s/"$//' | grep -vE '^(https?|mailto):' |
-            resolve_each "$f" "$(dirname "$f")"
-    done
-    git ls-files '*.md' ':(exclude)_archive' | while IFS= read -r f; do
-        md_prose "$f" | sed 's/`[^`]*`//g' | grep -oE '\]\([^)]+\)' |
-            sed 's/^](//; s/)$//' | grep -vE '^(https?|mailto):' | resolve_each "$f" "$(dirname "$f")"
-    done
-    git grep -lE 'docs\.restech\.unsw\.edu\.au/iris/' -- ':(exclude)_archive' ':(exclude)bin' ':(exclude)tests' | while IFS= read -r f; do
-        tr -d '\r' < "$f" | grep -oE 'https://docs\.restech\.unsw\.edu\.au/iris/[^]) "<>`]*' |
-            while IFS= read -r url; do echo "./${url#https://docs.restech.unsw.edu.au/iris/}"; done |
-            resolve_each "$f" .
-    done
-}
-check "broken local links" local_links
-
-# The README's repo map names paths a researcher can open; <workflow>
-# stands for any workflow folder.
-readme_paths() {
-    local p first
-    tr -d '\r' < README.md | grep '^| `' | cut -d'|' -f2 | grep -oE '`[^`]+`' | tr -d '`' |
-        while IFS= read -r p; do
-            first=$(compgen -G "${p//<workflow>/*}" | sed -n 1p)
-            [ -n "$first" ] && [ -e "$first" ] || echo "README.md: $p does not exist"
-        done
-}
-check "README repo map names real paths" readme_paths
 
 # During the pilot, every Run button opens the system OnDemand (/pun/sys/),
 # the README and the landing page say only pilot testers can run workflows,
@@ -963,125 +748,6 @@ placeholders() {
 }
 check "placeholders left in index.html or a manifest" placeholders
 
-# Page text keeps to GLOSSARY.md's terms (CODING_STANDARDS.md). Only the
-# Avoid words that have drifted onto pages are matched, since most Avoid
-# words (sync, results, app) are fine in other senses: "scan" for Volume,
-# "upload" and "staging" for Transfer (#90, #215), and "Files app" for
-# Files. "stage" is not matched, since a diagram's "stages" is ordinary
-# English and the guide keeps its #stage id for old links.
-# tests/bin/test_avoid_words.sh runs it on fixture trees.
-check "page uses a glossary Avoid word (see GLOSSARY.md)" \
-    git grep -niE '\bscans?\b|\bupload|\bstaging\b|files app' -- '*.html' ':(exclude)_archive'
-
-# A GLOSSARY.md entry's definition uses none of its own Avoid words, as a
-# whole word in any case: Minting was first defined as "Publishing a
-# citable version", with publishing on its Avoid list (#213's review).
-# A definition that names one on purpose is listed here as <term>:<word>,
-# with why, and a listed pair its entry no longer uses fails too, so the
-# list can't go stale. tests/bin/test_glossary_avoid.sh runs it on fixture
-# trees.
-glossary_avoid_kept=(
-    "Workflow:job"           # "the code the job runs": a run's PBS job, not the workflow
-    "Environment:venv"       # imaging/1, from before containers, really is a venv
-    "Container:Image"        # says registries call it an image and IRIS never does
-    "Endpoint:Collection"    # quotes Globus's own word, then keeps endpoint
-    # The definition's genus, the shape Minting's was: kept until the IRIS
-    # maintainer rewords them (#213's retro).
-    "Proposal:Request"       # "A workflow author's request"
-    "Lab:Group"              # "The imaging facility or research group"
-    "Lab:facility"
-)
-glossary_avoid() {
-    [ -f GLOSSARY.md ] || return 0
-    KEPT_="$(printf '%s\n' "${glossary_avoid_kept[@]}")" awk '
-        BEGIN { n = split(tolower(ENVIRON["KEPT_"]), k, "\n"); for (i = 1; i <= n; i++) kept[k[i]] = 1 }
-        # has_word <text> <word>: <word> stands in <text> as a whole word,
-        # matched as a literal string, so an Avoid word needs no escaping.
-        function has_word(s, w,   at, before, after) {
-            while ((at = index(s, w)) > 0) {
-                before = at > 1 ? substr(s, at - 1, 1) : ""
-                after = substr(s, at + length(w), 1)
-                if (before !~ /[a-z]/ && after !~ /[a-z]/) return 1
-                s = substr(s, at + 1)
-            }
-            return 0
-        }
-        function flush(   n, i, w, pair, j) {
-            n = split(avoid, words, /, */)
-            for (i = 1; i <= n; i++) {
-                w = tolower(words[i]); gsub(/^ +| +$/, "", w)
-                if (w == "") continue
-                pair = tolower(term) ":" w
-                for (j = 1; j <= ndef; j++) {
-                    if (!has_word(tolower(def[j]), w)) continue
-                    if (pair in kept) used[pair] = 1
-                    else printf "GLOSSARY.md:%d: %s'"'"'s definition uses its own Avoid word \"%s\"\n", line[j], term, words[i]
-                }
-            }
-        }
-        { sub(/\r$/, "") }
-        /^\*\*[^*]+\*\*:/ { term = $0; sub(/^\*\*/, "", term); sub(/\*\*:.*/, "", term); ndef = 0; next }
-        /^_Avoid_:/ { if (term != "") { seen[tolower(term)] = 1; avoid = $0; sub(/^_Avoid_: */, "", avoid); flush() }; term = ""; next }
-        term != "" && NF { def[++ndef] = $0; line[ndef] = NR }
-        END {
-            for (p in kept)
-                if (p != "" && !(p in used) && (substr(p, 1, index(p, ":") - 1) in seen))
-                    print "bin/check: glossary_avoid_kept lists " p ", which its GLOSSARY.md entry no longer uses; drop it"
-        }
-    ' GLOSSARY.md
-}
-check "glossary entry uses its own Avoid word" glossary_avoid
-
-# Code keeps to GLOSSARY.md's terms too. Only the Avoid words no code
-# needs in another sense are matched, the ones .githooks/avoid-names lists,
-# as a word or a name's part, across a line break and a comment marker
-# too, as "system OpenComposer" sat in lib/katana.sh after #163.
-# .githooks/commit-msg refuses them in a commit message with the same
-# list. The glossary and the ADRs name them on purpose, as this rule, the
-# list and their tests do. A workflow's library copy, workflows/<slug>/lib/,
-# keeps lib/'s words at the commit bin/libcopy recorded, so lib/ answers
-# for it.
-avoid_names() {
-    local not=(':(exclude)_archive' ':(exclude)GLOSSARY.md' ':(exclude)docs/adr'
-        ':(exclude)bin/check' ':(exclude).githooks/avoid-names' ':(exclude)tests/bin/test_avoid_names.sh' ':(exclude)tests/bin/test_untracked.sh'
-        ':(exclude)workflows/*/lib/*')
-    git ls-files -z -- "${not[@]}" | xargs -0 -r perl "$check_home/.githooks/avoid-names.pl"
-}
-check "name uses a glossary Avoid word (see GLOSSARY.md)" avoid_names
-
-# A word a change adds to an _Avoid_ list leaves no uses behind
-# (CODING_STANDARDS.md): bin/avoid-uses --new lists each use in tracked
-# files of a word GLOSSARY.md's _Avoid_ lists gained since the merge-base
-# with origin/main, so it fails a branch, never main itself, and the full
-# run before a push sees the branch. #231's glossary commit made "batch"
-# Image set's Avoid word while Review batch and the forms' Batch size
-# still used it, which only review caught. A use kept on purpose, since
-# it means something else, is listed here as <word>:<path>, with why, as
-# glossary_avoid_kept lists its pairs. A pair fails once its word is on
-# no _Avoid_ list or its file no longer holds the word, so the list can't
-# go stale after the word stops being new. tests/bin/test_avoid_uses.sh
-# runs it on fixture trees.
-new_avoid_kept=()
-new_avoid_uses() {
-    git rev-parse -q --verify origin/main > /dev/null || return 0
-    local out pair word path words
-    out="$(python3 "$check_home/bin/avoid-uses" --new 2>&1)"
-    [ ${#new_avoid_kept[@]} = 0 ] || words="$(python3 "$check_home/bin/avoid-uses" --words)"
-    for pair in "${new_avoid_kept[@]}"; do
-        word="${pair%%:*}" path="${pair#*:}"
-        # Drops the pair's own lines: <path>:<line>: "<word>", ...
-        out="$(W_="$word" P_="$path" awk '
-            !(index($0, ENVIRON["P_"] ":") == 1 && index(tolower($0), ": \"" tolower(ENVIRON["W_"]) "\", "))' <<< "$out")"
-        if ! grep -qixF -- "$word" <<< "$words"; then
-            echo "bin/check: new_avoid_kept lists $pair, but no GLOSSARY.md _Avoid_ list names \"$word\"; drop it"
-        elif ! grep -qiwF -- "$word" "$path" 2> /dev/null; then
-            echo "bin/check: new_avoid_kept lists $pair, but $path no longer uses \"$word\"; drop it"
-        fi
-    done
-    [ -z "$out" ] || printf '%s\n' "$out"
-}
-check "new glossary Avoid word still used (see GLOSSARY.md)" new_avoid_uses
-
 # Every catalogue workflow with a form names its workflow owner in its
 # manifest (bin/manifest-owner gives the shape) and on its page, under the
 # description, as <p class="wf-owner"> linking their GitHub profile and
@@ -1198,45 +864,6 @@ site_name() {
     fi
 }
 check "page logos match; README cites CITATION.cff's title" site_name
-
-# Researchers reach iris-view and iris-compare with `module load iris`
-# (ADR-0003), so no page, form or README gives a full path to either: a
-# "/iris-view" or "/iris-compare" in its text fails, as does a path join
-# ending in "iris-..." (File.join(bin, "iris-view")) in a form's <%= %>
-# output. A form's Ruby code blocks (<% %>, <%- -%>) are skipped, since
-# that is where the dev-clone branch builds its full paths. iris-rebuild
-# isn't in the module, so its full path stays; maintainer text
-# (CONTRIBUTING, bin/) and _archive/ aren't read. Pages are read from
-# git's index, as local_links does, so a copy such as a worktree inside
-# the clone isn't. tests/bin/test_module_paths.sh runs it on fixture trees.
-module_paths() {
-    local re='/iris-(view|compare)([^A-Za-z0-9_-]|$)' f
-    git grep -nE "$re" -- '*.html' ':(exclude)_archive'
-    [ ! -f README.md ] || grep -nE "$re" README.md | sed 's|^|README.md:|'
-    for f in workflows/*/form.yml.erb; do
-        [ -f "$f" ] || continue
-        tr -d '\r' < "$f" | awk -v f="$f" -v re="$re" '
-            {
-                line = $0; out = ""
-                while (line != "") {
-                    if (code) {
-                        i = index(line, "%>"); if (!i) break
-                        line = substr(line, i + 2); code = 0; continue
-                    }
-                    i = index(line, "<%"); if (!i) { out = out line; break }
-                    out = out substr(line, 1, i - 1); line = substr(line, i + 2)
-                    if (substr(line, 1, 1) == "=") out = out "<%"; else code = 1
-                }
-                if (out ~ re || out ~ /, *"iris-(view|compare)"/) print f ":" NR ": " $0
-            }'
-    done
-}
-check "full paths to iris-view or iris-compare (give module load iris, then the command)" module_paths
-
-# IRIS questions go to Patrick, not a shared inbox (Patrick, 2026-10-22).
-# Only what needs a Katana administrator, such as accounts, goes to
-# restech.support@unsw.edu.au.
-check "IRIS contact is patrick.tung@unsw.edu.au" git grep -niE '(restech|imaging)@unsw\.edu\.au' -- ':(exclude)_archive'
 
 # A pipe into a reader that exits before its input ends, grep -q (alone or
 # among combined short options), grep --quiet or head, leaves a writer
