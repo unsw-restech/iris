@@ -1,12 +1,16 @@
 #!/bin/bash
 # bin/check-changed, which picks bin/check --changed's checks, in a
-# throwaway repo with its own origin/main, then bin/check --changed itself
-# in a scratch site tree: the tests it runs and the names it gives them,
-# its shellcheck of changed scripts only, every rule over the tree, a
-# check name it lacks, no pass recorded for .githooks/pre-push, and a
-# change every test covers sent to a full run; and a full bin/check on a
-# tree a full run already passed, which runs the rules alone and records
-# its pass unless --again.
+# throwaway repo with its own origin/main: a test covers a concern file by
+# holding a rule's name, any other file by naming its path in code, not in
+# a comment, so a change to the runner or to one half of the test helpers
+# reaches only its own tests, and a slow check is listed for the paths its
+# registration names. Then bin/check --changed itself in a scratch site
+# tree: the tests it runs and the names it gives them, its shellcheck of
+# changed scripts only, every rule over the tree, no pass recorded for
+# .githooks/pre-push, a change to bin/check running the test naming it,
+# and a change every test covers sent to a full run; and a full bin/check
+# on a tree a full run already passed, which runs the rules alone and
+# records its pass unless --again.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_check_changed.sh
@@ -19,8 +23,14 @@ trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
 repo="$scratch/repo"
-mkdir -p "$repo/bin" "$repo/tests/bin" "$repo/lib" "$repo/.github/workflows" "$repo/_archive/old" "$repo/envs/tools/1"
-cp bin/check-changed bin/check-passed bin/tracked-tree "$repo/bin/"
+mkdir -p "$repo/bin/check.d" "$repo/tests/bin" "$repo/lib" "$repo/.github/workflows" "$repo/_archive/old" "$repo/envs/tools/1"
+# This clone's bin/check, whose slow checks' registrations bin/check-changed
+# reads, beside two concern files of its own.
+cp bin/check bin/check-changed bin/check-passed bin/tracked-tree "$repo/bin/"
+printf '%s\n' 'check "alpha rule" alpha' 'check "alpha other" alpha_other' > "$repo/bin/check.d/alpha.sh"
+printf '%s\n' 'check "beta rule" beta' > "$repo/bin/check.d/beta.sh"
+echo 'site_tree() { :; }' > "$repo/tests/bin/lib.sh"
+echo 'lab_table() { :; }' > "$repo/tests/bin/tables.sh"
 printf '#!/bin/bash\necho run\n' > "$repo/bin/run"
 printf '#!/bin/bash\necho run-more\n' > "$repo/bin/run-more"
 echo 'name: ci' > "$repo/.github/workflows/ci.yml"
@@ -32,13 +42,20 @@ echo 'gone soon' > "$repo/bin/gone"
 echo 'pkg==1' > "$repo/envs/tools/1/requirements.lock"
 # test_run.sh names bin/run; test_more.sh names bin/run-more, which holds
 # bin/run inside it; test_other.sh names bin/run only on its name line.
-printf '#!/bin/bash\n# bin/check name: run test\nbin/run\n' > "$repo/tests/bin/test_run.sh"
+printf '#!/bin/bash\n# bin/check name: run test\n# so bin/check can run it\nbin/run\n' > "$repo/tests/bin/test_run.sh"
 printf '#!/bin/bash\n"$repo"/bin/run-more\n' > "$repo/tests/bin/test_more.sh"
 printf '#!/bin/bash\n# bin/check name: bin/run\ntrue\n' > "$repo/tests/bin/test_other.sh"
 # test_dot.sh names lib/aXb, which lib/a.b matches only as a regex; test_gone.sh
 # names bin/gone, to be deleted.
 printf '#!/bin/bash\nlib/aXb\n' > "$repo/tests/bin/test_dot.sh"
 printf '#!/bin/bash\nbin/gone\n' > "$repo/tests/bin/test_gone.sh"
+# test_alpha.sh holds the name of a rule alpha.sh registers and uses the
+# site helpers; test_beta.sh holds beta.sh's rule's name and uses the table
+# helpers, naming alpha.sh's rule and tests/bin/lib.sh only in a comment;
+# test_runner.sh names bin/check in code, test_run.sh only in a comment.
+printf '#!/bin/bash\n. tests/bin/lib.sh\nexpect pass tree "alpha rule"\n' > "$repo/tests/bin/test_alpha.sh"
+printf '#!/bin/bash\n  # not "alpha rule", nor tests/bin/lib.sh\n. tests/bin/tables.sh\nexpect pass tree "beta rule"\n' > "$repo/tests/bin/test_beta.sh"
+printf '#!/bin/bash\n"$repo"/bin/check --tree tree\n' > "$repo/tests/bin/test_runner.sh"
 git -C "$repo" init -q -b main
 git -C "$repo" add -A
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m fixture
@@ -60,7 +77,7 @@ listed
 [ "$code" = 0 ] || fail "$case: exit $code"
 has file bin/run
 has test tests/bin/test_run.sh
-lacks check shellcheck
+has check shellcheck
 lacks test tests/bin/test_more.sh
 lacks test tests/bin/test_other.sh
 lacks untested bin/run
@@ -75,7 +92,7 @@ listed
 has file new.md
 has untested new.md
 has check actionlint
-lacks check shellcheck
+lacks check ruff
 rm "$repo/new.md"; git -C "$repo" checkout -q -- .github/workflows/ci.yml
 
 case="a Python file and a changed test"
@@ -97,7 +114,8 @@ has untested lib/a.b
 lacks test tests/bin/test_dot.sh
 has file bin/gone
 has test tests/bin/test_gone.sh
-has check "environment versions match the digest map"
+# A rule over the tree, which --changed always runs, is never listed.
+lacks check "environment versions match the digest map"
 has check "synthetic-dataset test"
 git -C "$repo" checkout -q -- lib/a.b bin/gone envs
 
@@ -201,6 +219,72 @@ has file _archive/old/form.sh
 lacks check shellcheck
 git -C "$repo" checkout -q -- _archive
 
+# A concern file reaches the tests holding the full name of a rule it
+# registers, in code, and no others.
+case="a concern file"
+echo '# more' >> "$repo/bin/check.d/alpha.sh"
+listed
+has test tests/bin/test_alpha.sh
+lacks test tests/bin/test_beta.sh
+lacks test tests/bin/test_runner.sh
+lacks untested bin/check.d/alpha.sh
+git -C "$repo" checkout -q -- bin/check.d
+
+# A test still holding a renamed rule's old name is listed, and fails there.
+case="a renamed rule"
+sed -i 's/alpha rule/alpha renamed/' "$repo/bin/check.d/alpha.sh"
+listed
+has test tests/bin/test_alpha.sh
+lacks test tests/bin/test_beta.sh
+git -C "$repo" checkout -q -- bin/check.d
+
+case="a concern file whose rules no test holds"
+echo 'check "gamma rule" gamma' > "$repo/bin/check.d/gamma.sh"
+listed
+has untested bin/check.d/gamma.sh
+lacks test tests/bin/test_alpha.sh
+rm "$repo/bin/check.d/gamma.sh"
+
+# The runner reaches the tests naming it in code, not in a comment.
+case="the runner"
+echo '# more' >> "$repo/bin/check"
+listed
+has test tests/bin/test_runner.sh
+lacks test tests/bin/test_run.sh
+lacks test tests/bin/test_alpha.sh
+git -C "$repo" checkout -q -- bin/check
+
+# Each half of the test helpers reaches its own users; a comment naming one
+# covers nothing.
+case="the site helpers"
+echo '# more' >> "$repo/tests/bin/lib.sh"
+listed
+has test tests/bin/test_alpha.sh
+lacks test tests/bin/test_beta.sh
+git -C "$repo" checkout -q -- tests/bin/lib.sh
+
+case="the table helpers"
+echo '# more' >> "$repo/tests/bin/tables.sh"
+listed
+has test tests/bin/test_beta.sh
+lacks test tests/bin/test_alpha.sh
+git -C "$repo" checkout -q -- tests/bin/tables.sh
+
+# A slow check is listed for the paths its registration line names, and
+# not for one it excludes.
+case="a slow check's registration"
+printf '%s\n' "check \"notes lint\" --reads 'notes.* !notes.txt' true" >> "$repo/bin/check"
+git -C "$repo" -c user.name=t -c user.email=t@t commit -q -am "notes lint"
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+echo 'txt' > "$repo/notes.txt"
+listed
+lacks check "notes lint"
+echo '# more' >> "$repo/notes.md"
+listed
+has check "notes lint"
+rm "$repo/notes.txt"
+git -C "$repo" checkout -q -- notes.md
+
 case="a base that doesn't resolve"
 "$repo/bin/check-changed" no-such-commit 2> /dev/null
 code=$?
@@ -210,11 +294,11 @@ code=$?
 # untracked files copied in, so it passes every rule over the tree as
 # --changed runs them all (the library copies' rule reads its history).
 # Its tests/bin tests are swapped for three: test_notes.sh names notes.md
-# and fails unless it reads "pass"; test_boom.sh always fails; test_idle.sh
-# passes and is there so a change to two tests leaves one uncovered. Each
-# names bin/check, as every real test does, and nothing else changed. A
-# fake uvx stands in for shellcheck, flagging each script it is given, so
-# the run shows which files it checked.
+# and bin/check and fails unless it reads "pass"; test_boom.sh always
+# fails; test_idle.sh passes and is there so a change to two tests leaves
+# one uncovered. Each names common.txt in code and bin/check in a comment,
+# which covers nothing. A fake uvx stands in for shellcheck, flagging each
+# script it is given, so the run shows which files it checked.
 site="$scratch/site"
 mkdir -p "$scratch/path"
 # A pull_request run in CI sits on a detached merge commit, and CI's git
@@ -226,11 +310,12 @@ git -c advice.detachedHead=false clone -q --shared . "$site"
     tar --null -T - -cf - | tar -xf - -C "$site"
 git diff -z --name-only --diff-filter=D HEAD | (cd "$site" && xargs -0 -r rm -f --)
 rm "$site"/tests/bin/test_*.sh
-printf '#!/bin/bash\n# bin/check name: notes test\n# so bin/check can run it\ngrep -q pass notes.md || echo "notes.md: no pass"\n' > "$site/tests/bin/test_notes.sh"
-printf '#!/bin/bash\n# bin/check name: boom test\n# so bin/check can run it\necho boom\n' > "$site/tests/bin/test_boom.sh"
-printf '#!/bin/bash\n# bin/check name: idle test\n# so bin/check can run it\ntrue\n' > "$site/tests/bin/test_idle.sh"
+printf '#!/bin/bash\n# bin/check name: notes test\n# so bin/check can run it\n: common.txt bin/check\ngrep -q pass notes.md || echo "notes.md: no pass"\n' > "$site/tests/bin/test_notes.sh"
+printf '#!/bin/bash\n# bin/check name: boom test\n# so bin/check can run it\n: common.txt\necho boom\n' > "$site/tests/bin/test_boom.sh"
+printf '#!/bin/bash\n# bin/check name: idle test\n# so bin/check can run it\n: common.txt\ntrue\n' > "$site/tests/bin/test_idle.sh"
 printf '#!/bin/bash\necho old\n' > "$site/bin/old-tool"
 echo 'start' > "$site/notes.md"
+echo 'common' > "$site/common.txt"
 printf '#!/bin/bash\ncat > /dev/null\necho "-:1:1: checked"\n' > "$scratch/path/uvx"
 chmod +x "$scratch/path/uvx" "$site/bin/old-tool" "$site"/tests/bin/test_*.sh
 git -C "$site" add -A
@@ -284,17 +369,24 @@ ran_fail "notes test"
 grep -qxF "tests/bin tests run: boom test, notes test" <<< "$out" || fail "--changed $case: both tests not named in order"
 git -C "$site" checkout -q -- tests/bin/test_boom.sh notes.md
 
-# A change every tests/bin test covers, as a change to bin/check is, would
-# take as long as a full run and record no pass, so --changed runs no
-# check and sends the run to a full one (the retro of #241's session, whose
-# --changed after a bin/check edit ran all 61 tests in 5 minutes, then the
-# full run again).
+# A change every tests/bin test covers would take as long as a full run and
+# record no pass, so --changed runs no check and sends the run to a full
+# one (the retro of #241's session, whose --changed after a bin/check edit
+# ran all 61 tests in 5 minutes, then the full run again).
 case="every test covered"
-echo '# more' >> "$site/bin/check"
+echo '# more' >> "$site/common.txt"
 changed
 [ "$code" = 2 ] || fail "--changed $case: exit $code, not 2"
 grep -qF "run bin/check, or bin/check <text>" <<< "$out" || fail "--changed $case: no line sending the run to bin/check: $out"
 ! grep -q "^FAIL: \|^tests/bin tests run" <<< "$out" || fail "--changed $case: ran a check: $out"
+git -C "$site" checkout -q -- common.txt
+
+# A change to bin/check runs the tests naming it in code, not every test.
+case="the runner"
+echo '# more' >> "$site/bin/check"
+changed
+[ "$code" != 2 ] || fail "--changed $case: exit 2: $out"
+grep -qxF "tests/bin tests run: notes test" <<< "$out" || fail "--changed $case: not the notes test alone: $(tail -n3 <<< "$out")"
 git -C "$site" checkout -q -- bin/check
 
 # A rule over the tree runs whatever changed, no test naming the page.
@@ -337,8 +429,3 @@ full --again
 ! grep -qF "A full run already passed" <<< "$out" || fail "$case: took the repeat path"
 grep -qxF "FAIL: boom test" <<< "$out" || fail "$case: the slow checks didn't run: $(tail -n3 <<< "$out")"
 git -C "$site" checkout -q -- bin/envrun
-
-case="a check name bin/check lacks"
-printf '#!/bin/bash\nprintf "file\\tnotes.md\\ncheck\\tno such check\\n"\n' > "$site/bin/check-changed"
-changed
-ran_fail "bin/check-changed names 'no such check', which bin/check has no check for"
