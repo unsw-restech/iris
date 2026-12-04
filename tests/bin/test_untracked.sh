@@ -12,7 +12,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
-name="untracked file the checks can't see"
+name="untracked file the checks can't see (git add -N it)"
 
 site_tree "$scratch/clean"
 expect pass "$scratch/clean" "$name"
