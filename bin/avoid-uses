@@ -34,8 +34,9 @@ GLOSSARY.md's _Avoid_ lines are no use of their words, but its terms and
 definitions are, so a new word another entry's definition still uses is
 listed. --new leaves out docs/adr/ (decisions keep their words),
 _archive/, the workflows' library copies (lib/ answers for them), and
-bin/check, this script and its test, which quote Avoid words, as
-bin/check's "name uses a glossary Avoid word" does, and binary files.
+bin/check, bin/check.d/glossary.sh, this script and its test, which
+quote Avoid words, as bin/check's "name uses a glossary Avoid word"
+does, and binary files.
 """
 
 import os
@@ -48,7 +49,8 @@ import sys
 # sets it to the tree its rules read.
 ROOT = os.environ.get("IRIS_TREE") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 EXCLUDE = [":(exclude)docs/adr", ":(exclude)_archive", ":(exclude)workflows/*/lib/*",
-           ":(exclude)bin/check", ":(exclude)bin/avoid-uses", ":(exclude)tests/bin/test_avoid_uses.sh"]
+           ":(exclude)bin/check", ":(exclude)bin/check.d/glossary.sh", ":(exclude)bin/avoid-uses",
+           ":(exclude)tests/bin/test_avoid_uses.sh"]
 
 
 def git(*args):
