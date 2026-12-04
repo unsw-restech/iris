@@ -138,7 +138,7 @@ out="$("$repo/bin/avoid-uses" --new HEAD)"; code=$?
 [ "$code" = 2 ] || fail "no-such-commit: exit $code, not 2"
 
 # bin/check's rule, on a site tree with its own origin/main.
-name="new glossary Avoid word still used"
+name="new glossary Avoid word still used (see GLOSSARY.md)"
 make_site() {
     local tree="$scratch/$1"
     site_tree "$tree"
@@ -161,14 +161,16 @@ expect pass "$scratch/reworded" "$name"
 
 # A use kept on purpose, as <word>:<path>, passes and covers that file only;
 # the pair fails once the file no longer uses the word, or no _Avoid_ list
-# names it. The list is in bin/check, so a scratch clone holding a copy of
-# bin/check listing the pair, and the tool its rule calls, runs the rule
-# over the tree, through expect_kept <pass|fail> <name>.
+# names it. The list is in bin/check.d/glossary.sh, so a scratch clone
+# holding copies of bin/check and its concern files, glossary.sh listing
+# the pair, and the tool the rule calls, runs the rule over the tree,
+# through expect_kept <pass|fail> <name>.
 kept="$scratch/kept-clone"
 mkdir -p "$kept/bin"
-cp bin/check bin/avoid-uses "$kept/bin/"
-sed -i 's|^new_avoid_kept=()$|new_avoid_kept=("batch:notes.md")|' "$kept/bin/check"
-grep -qxF 'new_avoid_kept=("batch:notes.md")' "$kept/bin/check" || fail "bin/check has no new_avoid_kept=() line"
+cp -r bin/check bin/check.d bin/avoid-uses "$kept/bin/"
+sed -i 's|^new_avoid_kept=()$|new_avoid_kept=("batch:notes.md")|' "$kept/bin/check.d/glossary.sh"
+grep -qxF 'new_avoid_kept=("batch:notes.md")' "$kept/bin/check.d/glossary.sh" ||
+    fail "bin/check.d/glossary.sh has no new_avoid_kept=() line"
 expect_kept() { _CHECK="$kept/bin/check" expect "$1" "$scratch/$2" "$name"; }
 make_site kept
 expect_kept pass kept

@@ -4,7 +4,8 @@
 # and the commit that stages it is refused with the command that fixes it,
 # then goes through once the bit is set. core.fileMode is off on the
 # Windows mount, so chmod alone records nothing; this catches it at the
-# commit, not minutes later in a full bin/check (#200's retro). Prints
+# commit, not minutes later in a full bin/check (#200's retro). Then
+# bin/check's rule, which calls this clone's bin/exec-bits, on a tree. Prints
 # each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_exec_bits.sh
@@ -86,3 +87,17 @@ git -C "$repo" add bin/check.d/site.sh
 out="$(cd "$repo" && bin/exec-bits)"
 [ -z "$out" ] || fail "bin/exec-bits listed a concern file: $out"
 git -C "$repo" commit -qm concern > /dev/null 2>&1 || fail "pre-commit refused a concern file left 100644"
+
+# bin/check's rule fails a tree whose index holds a script run by path as
+# 100644, calling this clone's bin/exec-bits, and passes once it is 100755.
+. tests/bin/lib.sh
+name="exec bits: scripts run by path are 100755 (git update-index --chmod=+x, after git add -N for an untracked one)"
+tree="$scratch/tree"
+mkdir -p "$tree/bin"
+printf '#!/bin/bash\n' > "$tree/bin/tool"
+git init -q "$tree"
+git -C "$tree" add -A
+git -C "$tree" update-index --chmod=-x bin/tool
+expect fail "$tree" "$name"
+git -C "$tree" update-index --chmod=+x bin/tool
+expect pass "$tree" "$name"
