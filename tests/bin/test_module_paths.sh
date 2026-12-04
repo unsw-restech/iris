@@ -1,5 +1,5 @@
 #!/bin/bash
-# bin/check's "no full paths to iris-view or iris-compare" check against
+# bin/check's "full paths to iris-view or iris-compare" check against
 # throwaway trees, each checked by bin/check --tree. Prints each failed
 # case and nothing on success, so bin/check can run it.
 #
@@ -12,7 +12,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
-name="full paths to iris-view or iris-compare"
+name="full paths to iris-view or iris-compare (give module load iris, then the command)"
 full=/srv/scratch/katana_ai/iris/code/bin
 
 # A form that prints the module lines from the system clone and builds the
