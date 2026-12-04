@@ -1,8 +1,8 @@
 #!/bin/bash
 # bin/check's "CITATION.cff and workflow pages list the same citable
-# versions" check against throwaway trees, each with its own copy of
-# bin/check. Prints each failed case and nothing on success, so bin/check
-# can run it.
+# versions" check against throwaway trees, each checked by bin/check
+# --tree. Prints each failed case and nothing on success, so bin/check can
+# run it.
 #
 #   tests/bin/test_citation_cff.sh
 #
@@ -37,7 +37,7 @@ site() {
         printf '%s\n' 'references:' '  - type: generic' '    doi: 10.26190/669x-a286'
         [ -z "$6" ] || printf '%s\n' "$6"
     } > "$dir/CITATION.cff"
-    expect "$1" "$dir" "CITATION.cff and workflow pages"
+    expect "$1" "$dir" "CITATION.cff and workflow pages list the same citable versions"
 }
 
 a=10.48546/workflowhub.workflow.1234.1

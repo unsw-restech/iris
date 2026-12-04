@@ -26,12 +26,12 @@ notices=(
     '.github/ISSUE_TEMPLATE/proposal.yml|Proposals open at launch'
 )
 
-# A scratch repo at $scratch/<name> holding bin/check, the site's pages and
-# every file with a notice, as in this working tree.
+# A scratch repo at $scratch/<name> holding the site's pages and every file
+# with a notice, as in this working tree.
 copy_site() {
     local repo="$scratch/$1"
     mkdir -p "$repo"
-    git ls-files -z --cached --others --exclude-standard bin/check '*.html' "${notices[@]%%|*}" ':(exclude)_archive' |
+    git ls-files -z --cached --others --exclude-standard '*.html' "${notices[@]%%|*}" ':(exclude)_archive' |
         xargs -0 cp --parents -t "$repo"
     git init -q "$repo"
     git -C "$repo" add -A
@@ -51,7 +51,7 @@ drop_notice() {
 
 # pairing <pass|fail> <name>: the pairing check over $scratch/<name>.
 pairing() {
-    expect "$1" "$scratch/$2" "notices match the Run buttons"
+    expect "$1" "$scratch/$2" "pre-launch notices match the Run buttons"
 }
 
 copy_site pilot

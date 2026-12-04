@@ -33,7 +33,7 @@ site() {
     logo "$4" "$dir/workflows/some-workflow/index.html"
     [ -z "$5" ] || printf 'cff-version: 1.2.0\n%s\ntype: software\n' "$5" > "$dir/CITATION.cff"
     if [ -z "$6" ]; then rm "$dir/README.md"; else printf '%s\n' "$6" >> "$dir/README.md"; fi
-    expect "$1" "$dir" "page logos match"
+    expect "$1" "$dir" "page logos match; README cites CITATION.cff's title"
 }
 
 t='IRIS: Intelligent Research Imaging Suite'

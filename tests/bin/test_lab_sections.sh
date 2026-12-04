@@ -12,6 +12,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
+name="cards sit in a lab section their page's breadcrumb links"
 card='    <a href="workflows/seg/" class="workflow-card">Seg</a>'
 
 # labs <pass|fail> <name> [<sed script> <file>]: the check over a site with
@@ -21,7 +22,7 @@ labs() {
     local want="$1" tree="$scratch/$2"
     site_tree "$tree" seg:ct-lab:active tumour:mr-lab:planned
     [ $# -lt 4 ] || sed -i "$3" "$tree/$4"
-    expect "$want" "$tree" "cards sit in a lab section"
+    expect "$want" "$tree" "$name"
 }
 
 labs pass grouped
@@ -32,4 +33,4 @@ labs fail after-last "/<\\/section>/i\\$card" index.html
 
 site_tree "$scratch/no-page" seg:ct-lab:active tumour:mr-lab:planned
 rm "$scratch/no-page/workflows/tumour/index.html"
-expect fail "$scratch/no-page" "cards sit in a lab section"
+expect fail "$scratch/no-page" "$name"

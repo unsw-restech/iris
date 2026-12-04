@@ -1,7 +1,7 @@
 #!/bin/bash
-# bin/check's workflow-owner check against throwaway repo trees: a copy of
-# bin/check in a scratch folder checks the workflows beside it. Prints each
-# failed case and nothing on success, so bin/check can run it.
+# bin/check's workflow-owner check against throwaway repo trees, each
+# checked by bin/check --tree. Prints each failed case and nothing on
+# success, so bin/check can run it.
 #
 #   tests/bin/test_workflow_owner.sh
 #
@@ -12,14 +12,13 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
 
-# A tree in $scratch/<name> holding bin/check and a catalogue that passes:
+# A tree in $scratch/<name> holding a catalogue that passes:
 # a workflow with a form, its owner in its manifest and on its page;
 # hello-world, which has a form and a manifest and no owner; and a Planned
 # workflow, which has a page and no form.
 make_tree() {
     local tree="$scratch/$1"
     site_tree "$tree" seg:ct-lab:active later:ct-lab:planned
-    cp bin/manifest-owner "$tree/bin/"
     mkdir -p "$tree/workflows/hello-world"
     touch "$tree/workflows/seg/form.yml.erb" "$tree/workflows/hello-world/form.yml.erb"
     owner_line jdoe "Jane Doe" >> "$tree/workflows/seg/index.html"
@@ -51,7 +50,7 @@ replace_owner_line() {
 # owners <pass|fail> <name>: the check over $scratch/<name>, which the
 # caller has built and changed.
 owners() {
-    expect "$1" "$scratch/$2" "workflow owner in the manifest"
+    expect "$1" "$scratch/$2" "workflow owner in the manifest and on the page"
 }
 
 make_tree clean
