@@ -27,7 +27,36 @@
 #                       as for a change to bin/check, it runs nothing and
 #                       exits 2, sending the run to a full bin/check
 #   bin/check --again   every check, even on a tree a full run passed
-# Neither <text> nor --changed records a pass: commit on a full run.
+#   bin/check --tree <dir> [<text>]
+#                       run the rules over the tree, or those whose name
+#                       contains <text>, over <dir> in place of this clone,
+#                       as tests/bin/lib.sh's expect does on fixture trees
+# Neither <text>, --changed nor --tree records a pass: commit on a full run.
+#
+# Where checks live. A rule over the tree reads the files, git's index and
+# history, and takes seconds; each sits in a concern file,
+# bin/check.d/<concern>.sh, sourced, not executable, which registers each
+# of its rules on one line, the name a literal string:
+#   check "<name>" <command>
+# any output of <command> being the rule's failure. The runner sources
+# bin/check.d/site.sh first, since it holds the site model the other
+# concerns' rules query (cards, labs, tiles, tiers, pages, workflow_pages,
+# imaging_forms), then every other concern file in name order, after its
+# own helpers and before the tests/bin loop. This file keeps the runner
+# (selection, --changed, --again, the repeat run, the pass record),
+# shell_files, the tests/bin loop and the slow checks: shellcheck,
+# actionlint, ruff and the Python tests, each marked slow[<name>]=1.
+#
+# How --tree works, and how a rule calls a tool. The runner cds into <dir>,
+# or into this clone without --tree, before sourcing the concern files
+# from this clone, and sets check_home to this clone. A rule reads the tree
+# as the current folder and calls a tool as "$check_home/bin/<tool>" or
+# "$check_home/.githooks/<tool>", so a fixture tree holds only the files
+# the rules read. The runner exports IRIS_TREE as the current folder, and a
+# tool that would read its own clone (bin/digest-map, bin/libcopy,
+# bin/run-proof, bin/avoid-uses, envs/build-kind.sh) reads IRIS_TREE
+# instead. A --tree run skips the slow checks and the tests/bin tests and
+# never records a pass.
 #
 # A full run that passes records the tree it checked for .githooks/pre-push
 # (bin/check-passed says why). A full run on a tree a full run already
@@ -47,8 +76,29 @@
 # The form tests that need /srv/scratch and the module test need Katana
 # and are not run here: see AGENTS.md.
 
-cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
-[ $# -le 1 ] || { echo "usage: bin/check [<text> | --changed | --again]; quote a name with spaces" >&2; exit 2; }
+usage() {
+    echo "usage: bin/check [<text> | --changed | --again] | bin/check --tree <dir> [<text>]; quote a name with spaces" >&2
+    exit 2
+}
+# The clone this bin/check sits in, whose tools the rules call.
+check_home="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)" || exit 1
+tree_mode=""
+if [ "${1-}" = --tree ]; then
+    [ $# -ge 2 ] && [ $# -le 3 ] || usage
+    case "${3-}" in --changed|--again) usage ;; esac
+    [ -d "$2" ] || { echo "bin/check: no folder $2" >&2; exit 2; }
+    tree_mode=1
+    cd "$2" || exit 2
+    shift 2
+else
+    [ $# -le 1 ] || usage
+    cd "$check_home" || exit 1
+fi
+# The tree the rules read, the current folder, for each tool a rule calls
+# that would read its own clone (bin/digest-map, bin/libcopy,
+# bin/run-proof, bin/avoid-uses, envs/build-kind.sh).
+IRIS_TREE="$PWD"
+export IRIS_TREE
 only="${1-}" again=""
 [ "$only" != --again ] || { only="" again=1; }
 # With --changed, the slow checks to run and the changed files, from
@@ -97,8 +147,10 @@ if [ "$only" = --changed ]; then
 fi
 failed=0
 failures=()
-# The tree this run checks, taken before any check reads a file.
-start_tree="$(bin/tracked-tree 2> /dev/null)"
+# The tree this run checks, taken before any check reads a file; a --tree
+# run records no pass, so takes none.
+start_tree=""
+[ -n "$tree_mode" ] || start_tree="$(bin/tracked-tree 2> /dev/null)"
 # A full run on a tree a full run already passed: the rules over the tree
 # alone, which read what the tree doesn't hold (commit messages, untracked
 # files, git's config) and take seconds. A ticket's branch that passed and
@@ -117,12 +169,13 @@ tests_run=()
 
 # Whether the check named $1 is selected by the <text> argument, or with
 # --changed is a rule over the tree or a slow check bin/check-changed listed,
-# or on a repeat is a rule over the tree.
+# or on a repeat is a rule over the tree, or with --tree is a rule over the
+# tree the <text> argument selects.
 wants() {
     if [ -n "$changed_mode" ]; then
         [ -z "${slow[$1]-}" ] || [ -n "${wanted[$1]-}" ]
-    elif [ -n "$repeat" ]; then
-        [ -z "${slow[$1]-}" ]
+    elif [ -n "$repeat$tree_mode" ]; then
+        [ -z "${slow[$1]-}" ] && [[ "$1" == *"$only"* ]]
     else
         [[ "$1" == *"$only"* ]]
     fi
@@ -152,6 +205,36 @@ check() {
         echo "$out" | sed 's/^/  /'
     fi
 }
+
+# shell_files: of the paths on standard input, each file outside _archive/
+# that is a shell script, by .sh or a sh or bash shebang, the concern
+# files among them.
+shell_files() {
+    local f first
+    grep -v '^_archive/' | while IFS= read -r f; do
+        [ -f "$f" ] || continue
+        case "$f" in
+            *.sh) echo "$f" ;;
+            *)
+                first=""
+                IFS= read -r first < "$f"
+                grep -qE '^#!.*\b(ba)?sh\b' <<< "$first" && echo "$f" ;;
+        esac
+    done
+}
+
+# The concern files, from this clone whatever tree the rules read:
+# site.sh first, since it holds the site model other concerns' rules
+# query, then the rest in name order.
+concern_files=()
+[ ! -f "$check_home/bin/check.d/site.sh" ] || concern_files+=("$check_home/bin/check.d/site.sh")
+for f in "$check_home"/bin/check.d/*.sh; do
+    [ -f "$f" ] && [ "${f##*/}" != site.sh ] && concern_files+=("$f")
+done
+for f in "${concern_files[@]}"; do
+    # shellcheck source=/dev/null
+    . "$f"
+done
 
 # The site model: the catalogue's cards, the CONTRIBUTING tier table, the
 # site's pages and the imaging forms, each parsed once here and queried by
@@ -274,7 +357,7 @@ check "pre-transfer repo URL" grep -rn 'github\.com/PatrickTung/iris\|https://pa
 # own test, which name the account to describe it.
 stale_account() {
     local authors
-    authors=$(bin/digest-map entries --authors 2>/dev/null | cut -f1,2 | sed 's|^|./|; s|\t|:|; s|$|:|')
+    authors=$("$check_home/bin/digest-map" entries --authors 2>/dev/null | cut -f1,2 | sed 's|^|./|; s|\t|:|; s|$|:|')
     grep -rn 'patricktung-unsw\|ares-pages' . --exclude-dir=.git --exclude=AGENTS.md --exclude=check --exclude=test_stale_account.sh |
         awk 'NR == FNR { if ($0 != "") exempt[$0] = 1; next }
             { split($0, f, ":"); if (!((f[1] ":" f[2] ":") in exempt)) print }' <(printf '%s\n' "$authors") - || true
@@ -293,7 +376,7 @@ check "wrong WorkflowHub project; ours is 472" grep -rn 'workflowhub.eu/projects
 # tests/bin/test_attribution.sh does.
 ai_attribution() {
     local pattern args=()
-    while IFS= read -r pattern; do args+=(--grep="$pattern"); done < .githooks/attribution-patterns
+    while IFS= read -r pattern; do args+=(--grep="$pattern"); done < "$check_home/.githooks/attribution-patterns"
     git -C "${IRIS_CHECK_REPO:-.}" log --oneline -i -E "${args[@]}" HEAD
 }
 check "AI attribution in commit messages" ai_attribution
@@ -363,7 +446,7 @@ library_copies() {
         [ -f "$d/lib/copied-from" ] ||
             echo "$d: an imaging form with no copy of the library's job side; make one with bin/libcopy $(basename "$d")"
     done
-    bin/libcopy --check
+    "$check_home/bin/libcopy" --check
 }
 check "workflows' library copies match lib/ at the commit they record" library_copies
 
@@ -372,7 +455,7 @@ check "workflows' library copies match lib/ at the commit they record" library_c
 # request's CI run is checked, so a push to main never is, nor is a run
 # outside CI; bin/run-proof --check <base> checks a branch by hand.
 # tests/bin/test_run_proof_check.sh runs it on fixture repos.
-check "run proofs of the workflows a pull request changes" bin/run-proof --check
+check "run proofs of the workflows a pull request changes" "$check_home/bin/run-proof" --check
 
 # iris.rundir names every file in a run directory, so the library and the
 # entry scripts use its constants, not a quoted name or path ending in one.
@@ -450,7 +533,7 @@ env_versions() {
     # entries come from bin/digest-map.
     # shellcheck source=lib/katana.sh
     . <(tr -d '\r' < lib/katana.sh) || return
-    if ! entries=$(bin/digest-map entries 2>&1); then
+    if ! entries=$("$check_home/bin/digest-map" entries 2>&1); then
         sed 's/^digest-map: //' <<< "$entries"
         return
     fi
@@ -510,7 +593,7 @@ env_version_notes() {
     # shellcheck source=lib/katana.sh
     . <(tr -d '\r' < lib/katana.sh) 2>/dev/null || return 0
     for v in $(printf '%s\n' "${!IRIS_ENV_DIGESTS[@]}" | sort); do
-        note="$(envs/build-kind.sh "$v" 2>/dev/null | sed -n 2p)"
+        note="$("$check_home/envs/build-kind.sh" "$v" 2>/dev/null | sed -n 2p)"
         [ -z "$note" ] || echo "NOTE: $note"
     done
 }
@@ -548,7 +631,7 @@ published_dockerfiles() {
     fi
     # Each version's publishing commit: its first line in bin/digest-map
     # history whose value isn't unpublished.
-    if ! history=$(bin/digest-map history 2>&1); then
+    if ! history=$("$check_home/bin/digest-map" history 2>&1); then
         sed 's/^digest-map: //' <<< "$history"
         return
     fi
@@ -563,8 +646,7 @@ published_dockerfiles() {
         frozen=(["envs/$v/Dockerfile"]="$own")
         tree="$(mktemp -d)"
         git archive "$since" envs lib/katana.sh 2>/dev/null | tar -x -C "$tree" 2>/dev/null
-        cp envs/build-kind.sh "$tree/envs/build-kind.sh"
-        built="$("$tree/envs/build-kind.sh" "$v" 2>/dev/null | sed -n 1p)"
+        built="$(IRIS_TREE="$tree" "$check_home/envs/build-kind.sh" "$v" 2>/dev/null | sed -n 1p)"
         rm -rf "$tree"
         case "$built" in
             "fresh "*) frozen["${built#fresh }"]="$own" ;;
@@ -610,7 +692,7 @@ need_ruby() {
 rendered_scripts() {
     need_ruby || return
     # shellcheck disable=SC2046 # one word per path
-    [ -z "$(imaging_forms)" ] || ruby lib/tests/imaging_form.rb $(imaging_forms)
+    [ -z "$(imaging_forms)" ] || ruby "$check_home/lib/tests/imaging_form.rb" $(imaging_forms)
 }
 check "imaging forms' rendered scripts" rendered_scripts
 
@@ -621,7 +703,7 @@ check "imaging forms' rendered scripts" rendered_scripts
 # breaks each one.
 form_fields() {
     need_ruby || return
-    ruby lib/tests/form_fields.rb workflows/*/form.yml.erb
+    ruby "$check_home/lib/tests/form_fields.rb" workflows/*/form.yml.erb
 }
 check "form fields" form_fields
 
@@ -684,7 +766,7 @@ check "manifest descriptions hold no <" manifest_descriptions
 # why and holds the list, and .githooks/pre-commit refuses a commit it
 # prints for.
 # tests/bin/test_exec_bits.sh runs both on a fixture repo.
-check "exec bits: scripts run by path are 100755 (git update-index --chmod=+x, after git add -N for an untracked one)" bin/exec-bits
+check "exec bits: scripts run by path are 100755 (git update-index --chmod=+x, after git add -N for an untracked one)" "$check_home/bin/exec-bits"
 
 # gh takes the current directory's repo unless told, so from the fork's
 # clone it reaches unsw-restech/OpenComposer (#179's retro, #207). Every
@@ -1154,7 +1236,7 @@ avoid_names() {
     local not=(':(exclude)_archive' ':(exclude)GLOSSARY.md' ':(exclude)docs/adr'
         ':(exclude)bin/check' ':(exclude).githooks/avoid-names' ':(exclude)tests/bin/test_avoid_names.sh' ':(exclude)tests/bin/test_untracked.sh'
         ':(exclude)workflows/*/lib/*')
-    git ls-files -z -- "${not[@]}" | xargs -0 -r perl .githooks/avoid-names.pl
+    git ls-files -z -- "${not[@]}" | xargs -0 -r perl "$check_home/.githooks/avoid-names.pl"
 }
 check "name uses a glossary Avoid word (see GLOSSARY.md)" avoid_names
 
@@ -1174,8 +1256,8 @@ new_avoid_kept=()
 new_avoid_uses() {
     git rev-parse -q --verify origin/main > /dev/null || return 0
     local out pair word path words
-    out="$(python3 bin/avoid-uses --new 2>&1)"
-    [ ${#new_avoid_kept[@]} = 0 ] || words="$(python3 bin/avoid-uses --words)"
+    out="$(python3 "$check_home/bin/avoid-uses" --new 2>&1)"
+    [ ${#new_avoid_kept[@]} = 0 ] || words="$(python3 "$check_home/bin/avoid-uses" --words)"
     for pair in "${new_avoid_kept[@]}"; do
         word="${pair%%:*}" path="${pair#*:}"
         # Drops the pair's own lines: <path>:<line>: "<word>", ...
@@ -1221,10 +1303,10 @@ workflow_owner() {
             echo "$d/index.html: the workflow owner line has no contact (· <a href=\"mailto:<email>\"><email></a> after the name, as templates/workflow-page.html has it)"
         [ -z "$mailto" ] || [ "$mailto" = "$email_text" ] ||
             echo "$d/index.html: the owner's contact links mailto:$mailto but reads \"$email_text\""
-        bin/manifest-owner "$d/manifest.yml" 2>&1 || continue
-        m_login=$(bin/manifest-owner "$d/manifest.yml" github)
-        m_name=$(bin/manifest-owner "$d/manifest.yml" name)
-        m_email=$(bin/manifest-owner "$d/manifest.yml" email)
+        "$check_home/bin/manifest-owner" "$d/manifest.yml" 2>&1 || continue
+        m_login=$("$check_home/bin/manifest-owner" "$d/manifest.yml" github)
+        m_name=$("$check_home/bin/manifest-owner" "$d/manifest.yml" name)
+        m_email=$("$check_home/bin/manifest-owner" "$d/manifest.yml" email)
         [ -n "$login" ] || continue
         [ "$login" = "$m_login" ] ||
             echo "$d: the page's workflow owner is $login, the manifest's is $m_login"
@@ -1346,22 +1428,6 @@ check "full paths to iris-view or iris-compare (give module load iris, then the 
 # Only what needs a Katana administrator, such as accounts, goes to
 # restech.support@unsw.edu.au.
 check "IRIS contact is patrick.tung@unsw.edu.au" git grep -niE '(restech|imaging)@unsw\.edu\.au' -- ':(exclude)_archive'
-
-# shell_files: of the paths on standard input, each file outside _archive/
-# that is a shell script, by .sh or a sh or bash shebang.
-shell_files() {
-    local f first
-    grep -v '^_archive/' | while IFS= read -r f; do
-        [ -f "$f" ] || continue
-        case "$f" in
-            *.sh) echo "$f" ;;
-            *)
-                first=""
-                IFS= read -r first < "$f"
-                grep -qE '^#!.*\b(ba)?sh\b' <<< "$first" && echo "$f" ;;
-        esac
-    done
-}
 
 # A pipe into a reader that exits before its input ends, grep -q (alone or
 # among combined short options), grep --quiet or head, leaves a writer
@@ -1555,7 +1621,9 @@ else
     tests_run_names=none
 fi
 if [ "$failed" = 0 ]; then
-    if [ -z "$only" ]; then
+    if [ -n "$tree_mode" ] && [ -z "$only" ]; then
+        echo "The rules over $PWD passed; a --tree run records no pass."
+    elif [ -z "$only" ]; then
         echo "All checks passed."
         # So .githooks/pre-push lets this tree go to main (bin/check-passed).
         if [ -z "$start_tree" ]; then

@@ -88,7 +88,7 @@ mkdir "$scratch/no-ruby-bin"
 for c in /usr/bin/*; do
     case "${c##*/}" in ruby*) ;; *) ln -s "$c" "$scratch/no-ruby-bin/" ;; esac
 done
-out="$(PATH="$scratch/no-ruby-bin" "$scratch/no-ruby/bin/check" "$name" 2>&1)"
+out="$(PATH="$scratch/no-ruby-bin" bin/check --tree "$scratch/no-ruby" "$name" 2>&1)"
 grep -qF 'sudo apt install ruby' <<< "$out" && grep -q "^FAIL: $name" <<< "$out" ||
     { echo "no-ruby: expected a failure naming sudo apt install ruby"; echo "$out" | sed 's/^/  /'; }
 

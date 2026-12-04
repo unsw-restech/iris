@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/libcopy and bin/check's library copies check against throwaway repos,
-# each with its own copy of bin/check, bin/libcopy and the bin/digest-map
+# each with its own copy of bin/libcopy and the bin/digest-map
 # it pins through: a copy bin/libcopy
 # makes passes, and one edited by hand, missing a file, holding a file
 # that isn't the job side's, or recording a commit outside HEAD's history
@@ -19,6 +19,7 @@ cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
+. tests/bin/tables.sh
 
 name="workflows' library copies match lib/ at the commit they record"
 job_side=(iris-job.sh katana.sh iris/__init__.py iris/dataset.py iris/labels.py iris/record.py iris/rundir.py iris/volume.py)
@@ -74,7 +75,7 @@ echo "# a fix" >> "$scratch/hand-edit/workflows/seg/lib/iris/record.py"
 expect fail "$scratch/hand-edit" "$name"
 commit hand-edit
 expect fail "$scratch/hand-edit" "$name"
-out="$("$scratch/hand-edit/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/hand-edit" "$name" 2>&1)"
 grep -q 'workflows/seg/lib/iris/record.py.*bin/libcopy seg' <<< "$out" ||
     { echo "hand-edit: the message doesn't name the file and bin/libcopy seg"; echo "$out" | sed 's/^/  /'; }
 
@@ -222,6 +223,6 @@ echo "# a fix" >> "$scratch/unreadable/workflows/seg/lib/katana.sh"
 commit unreadable
 expect fail "$scratch/unreadable" "$name"
 source=$(git -C "$scratch/unreadable" rev-parse --short=12 HEAD~2)
-out="$("$scratch/unreadable/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/unreadable" "$name" 2>&1)"
 grep -q "workflows/seg/lib/katana.sh: can't read lib/katana.sh at $source's digest map: digest-map: lib/katana.sh at $source has no digest map" <<< "$out" ||
     { echo "unreadable: the message doesn't name the file, the commit and bin/digest-map's message"; echo "$out" | sed 's/^/  /'; }

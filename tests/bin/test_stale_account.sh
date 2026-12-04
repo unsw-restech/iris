@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's stale-account rule against throwaway site trees. Each tree
-# gets its own copy of bin/check, which checks the tree it sits in. The
+# is checked by bin/check --tree. The
 # rule fails any mention of the stale patricktung-unsw account or the old
 # ares-pages repo, except a digest map line in lib/katana.sh, or a
 # workflow's library copy of it, naming that account's own container,
@@ -18,6 +18,7 @@ cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
+. tests/bin/tables.sh
 
 name="stale account or old repo"
 hex=$(printf 'c%.0s' {1..64})
@@ -48,12 +49,11 @@ map_case() {
     verdict "$@"
 }
 
-# tree_ <tree>: a site tree with a copy of lib/katana.sh and bin/digest-map.
+# tree_ <tree>: a site tree with a copy of lib/katana.sh.
 tree_() {
     site_tree "$1" seg:ct-lab:active
     mkdir -p "$1/lib"
     katana_copy "$1/lib/katana.sh"
-    cp bin/digest-map "$1/bin/digest-map"
 }
 
 # verdict <pass|fail> <name> <file>: the rule's verdict on <name>'s tree is
@@ -64,7 +64,7 @@ verdict() {
     out="$(expect "$want" "$tree" "$name")"
     [ -z "$out" ] || { echo "$out"; return; }
     [ "$want" = fail ] || return 0
-    out="$("$tree/bin/check" "$name" 2>&1)"
+    out="$(bin/check --tree "$tree" "$name" 2>&1)"
     grep -qF -- "./$3:" <<< "$out" || { echo "$2: doesn't name $3"; echo "$out" | sed 's/^/  /'; }
 }
 

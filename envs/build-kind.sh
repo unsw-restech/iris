@@ -20,7 +20,9 @@
 set -euo pipefail
 
 VERSION="${1:?usage: envs/build-kind.sh <env>/<n>}"
-cd "$(dirname "$(readlink -f "$0")")/.."
+# The clone this script sits in, or the tree IRIS_TREE names, as bin/check
+# sets it to the tree its rules read.
+cd "${IRIS_TREE:-$(dirname "$(readlink -f "$0")")/..}"
 # shellcheck source=lib/katana.sh
 . <(tr -d '\r' < lib/katana.sh)
 iris_is_env_version "$VERSION" ||

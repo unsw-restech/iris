@@ -44,7 +44,9 @@ import signal
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+# The clone this script sits in, or the tree IRIS_TREE names, as bin/check
+# sets it to the tree its rules read.
+ROOT = os.environ.get("IRIS_TREE") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 EXCLUDE = [":(exclude)docs/adr", ":(exclude)_archive", ":(exclude)workflows/*/lib/*",
            ":(exclude)bin/check", ":(exclude)bin/avoid-uses", ":(exclude)tests/bin/test_avoid_uses.sh"]
 

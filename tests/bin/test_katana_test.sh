@@ -12,7 +12,7 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 fake="$(mktemp -d)"
 trap 'rm -rf "$fake"' EXIT
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 
 # Records its arguments in $fake/args and its stdin in $fake/tree.tar, and
 # exits with the code in $fake/exit-code (0 without one); to katana-dm, in

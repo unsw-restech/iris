@@ -57,7 +57,9 @@ import time
 
 PROOF = "run-proof.json"
 PROOF_FORMAT = 1
-ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+# The clone this script sits in, or the tree IRIS_TREE names, as bin/check
+# sets it to the tree its rules read.
+ROOT = os.environ.get("IRIS_TREE") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 def git(*args):

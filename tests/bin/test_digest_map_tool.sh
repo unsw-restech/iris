@@ -140,7 +140,7 @@ runs mixed            empty                     2
 # entries and pin <commit>, against a small git repo: its lib/katana.sh is
 # this clone's, copied through katana_copy with a map and a lab table of
 # its own, beside a copy of the tool, which sources it.
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 repo="$scratch/repo"
 git init -q "$repo"
 git -C "$repo" config core.autocrlf false

@@ -10,7 +10,7 @@
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 fake="$(mktemp -d)"
 trap 'rm -rf "$fake"' EXIT
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 
 repo="$fake/repo"
 mkdir -p "$repo/bin" "$repo/.githooks" "$repo/lib"

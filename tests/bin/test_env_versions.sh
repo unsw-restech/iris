@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's environment versions check against throwaway trees, each with
-# its own copy of bin/check and lib/katana.sh: the digest map and lab table
+# its own copy of lib/katana.sh: the digest map and lab table
 # in lib/katana.sh are well formed and match envs/, every form pins a
 # version in the digest map, and a later version of an environment may add,
 # change or remove packages: envs/build-kind.sh calls one that only adds a
@@ -21,6 +21,7 @@ cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
+. tests/bin/tables.sh
 
 name="environment versions match the digest map"
 digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -34,7 +35,6 @@ make_tree() {
     site_tree "$tree" seg:microct-lab:active
     mkdir -p "$tree/lib" "$tree/envs/microct/1"
     katana_copy "$tree/lib/katana.sh"
-    cp bin/digest-map "$tree/bin/digest-map"
     cp envs/build-kind.sh "$tree/envs/build-kind.sh"
     digest_map "$tree/lib/katana.sh" --tools microct/1 microct/1=unpublished || exit 1
     lab_table "$tree/lib/katana.sh" microct-lab=microct/1 || exit 1
@@ -130,7 +130,7 @@ cp "$scratch/copy-padded/lib/katana.sh" "$scratch/copy-padded/workflows/seg/lib/
 edit copy-padded workflows/seg/lib/katana.sh 's|^    \[microct/1\]|  [microct/1]|'
 expect fail "$scratch/copy-padded" "$name"
 padded_line="$(grep -n '^  \[microct/1\]' "$scratch/copy-padded/workflows/seg/lib/katana.sh" | cut -d: -f1)"
-out="$("$scratch/copy-padded/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/copy-padded" "$name" 2>&1)"
 grep -qF "workflows/seg/lib/katana.sh line $padded_line:" <<< "$out" ||
     { echo "copy-padded: the failure doesn't name the copy's line $padded_line"; echo "$out" | sed 's/^/  /'; }
 make_tree copy-ignored
@@ -198,7 +198,7 @@ kind() {
 # note <tree> <pattern>: bin/check's output has a NOTE line matching it.
 note() {
     local out
-    out="$("$scratch/$1/bin/check" "$name" 2>&1)"
+    out="$(bin/check --tree "$scratch/$1" "$name" 2>&1)"
     grep -qE "^NOTE: .*$2" <<< "$out" ||
         { echo "$1: no NOTE line matching '$2'"; echo "$out" | sed 's/^/  /'; }
 }
@@ -207,7 +207,7 @@ make_tree adds
 add_version adds microct/2 unpublished 'numpy==2.3.0' 'scipy==1.16.0' 'xarray==2025.6.1'
 expect pass "$scratch/adds" "$name"
 kind adds microct/2 layer
-out="$("$scratch/adds/bin/check" "$name" 2>&1)"
+out="$(bin/check --tree "$scratch/adds" "$name" 2>&1)"
 ! grep -q '^NOTE: ' <<< "$out" || { echo "adds: a NOTE for a version that only adds"; echo "$out" | sed 's/^/  /'; }
 make_tree removes
 add_version removes microct/2 unpublished 'numpy==2.3.0' 'scipy==1.16.0'
@@ -280,7 +280,7 @@ frozen_tree recipe-edit
 edit recipe-edit envs/microct/1/Dockerfile 's/libgl1/libgl1 libegl1/'
 frozen_commit recipe-edit "Add libegl1"
 expect fail "$scratch/recipe-edit" "$freeze"
-out="$("$scratch/recipe-edit/bin/check" "$freeze" 2>&1)"
+out="$(bin/check --tree "$scratch/recipe-edit" "$freeze" 2>&1)"
 grep -q 'envs/microct/1/Dockerfile.*microct/1.*published.*own Dockerfile' <<< "$out" ||
     { echo "recipe-edit: the failure doesn't name the version, its Dockerfile and the route"; echo "$out" | sed 's/^/  /'; }
 # An edit not yet committed fails too.
@@ -316,7 +316,7 @@ padded="$(git -C "$scratch/padded-history" rev-parse HEAD)"
 edit padded-history lib/katana.sh 's|^  \[microct/1\]|    [microct/1]|'
 frozen_commit padded-history "Unpad microct/1"
 expect fail "$scratch/padded-history" "$freeze"
-out="$("$scratch/padded-history/bin/check" "$freeze" 2>&1)"
+out="$(bin/check --tree "$scratch/padded-history" "$freeze" 2>&1)"
 grep -qF "lib/katana.sh at ${padded:0:12} line" <<< "$out" ||
     { echo "padded-history: the failure doesn't name the padded commit's line"; echo "$out" | sed 's/^/  /'; }
 # A published layer, which carries no Dockerfile, passes.
@@ -331,7 +331,7 @@ frozen_tree shallow-source
 edit shallow-source envs/microct/1/Dockerfile 's/libgl1/libgl1 libegl1/'
 frozen_commit shallow-source "Add libegl1"
 git clone -q --depth 1 "file://$scratch/shallow-source" "$scratch/shallow"
-out="$("$scratch/shallow/bin/check" "$freeze" 2>&1)"
+out="$(bin/check --tree "$scratch/shallow" "$freeze" 2>&1)"
 grep -q 'shallow clone.*fetch full history' <<< "$out" ||
     { echo "shallow: no line saying to fetch full history"; echo "$out" | sed 's/^/  /'; }
 # A published version built fresh from an earlier version's Dockerfile, as
@@ -348,7 +348,7 @@ frozen_commit nearest-edit "Publish microct/3"
 edit nearest-edit envs/microct/2/Dockerfile 's/python:3.13/python:3.14/'
 frozen_commit nearest-edit "Move microct/2 to Python 3.14"
 expect fail "$scratch/nearest-edit" "$freeze"
-out="$("$scratch/nearest-edit/bin/check" "$freeze" 2>&1)"
+out="$(bin/check --tree "$scratch/nearest-edit" "$freeze" 2>&1)"
 grep -q 'envs/microct/2/Dockerfile.*published microct/3' <<< "$out" ||
     { echo "nearest-edit: the failure doesn't name microct/2's Dockerfile and microct/3"; echo "$out" | sed 's/^/  /'; }
 # Every layer version is built from envs/next.Dockerfile on the version
@@ -374,7 +374,7 @@ since="$(git -C "$scratch/next-edit" rev-parse --short HEAD)"
 edit next-edit envs/next.Dockerfile 's/requirements.lock/requirements.lock --no-deps/'
 frozen_commit next-edit "Install the layer without deps"
 expect fail "$scratch/next-edit" "$freeze"
-out="$("$scratch/next-edit/bin/check" "$freeze" 2>&1)"
+out="$(bin/check --tree "$scratch/next-edit" "$freeze" 2>&1)"
 [ "$(grep -c 'envs/next.Dockerfile' <<< "$out")" = 1 ] &&
     grep -q "envs/next.Dockerfile.*$since.*published microct/2.*own Dockerfile" <<< "$out" ||
     { echo "next-edit: no one line naming envs/next.Dockerfile, $since, microct/2 and the route"; echo "$out" | sed 's/^/  /'; }
@@ -387,7 +387,7 @@ layer_tree next-removed
 git -C "$scratch/next-removed" rm -q envs/next.Dockerfile
 frozen_commit next-removed "Remove the layer recipe"
 expect fail "$scratch/next-removed" "$freeze"
-out="$("$scratch/next-removed/bin/check" "$freeze" 2>&1)"
+out="$(bin/check --tree "$scratch/next-removed" "$freeze" 2>&1)"
 grep -q 'envs/next.Dockerfile.*published microct/2' <<< "$out" ||
     { echo "next-removed: the failure doesn't name envs/next.Dockerfile and microct/2"; echo "$out" | sed 's/^/  /'; }
 # Only fresh versions published: microct/1, and microct/2 built fresh from

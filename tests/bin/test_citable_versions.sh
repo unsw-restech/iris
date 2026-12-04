@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's citable-versions check against throwaway workflow pages, each
-# in a scratch tree with its own copy of bin/check. Prints each failed case
+# in a scratch tree bin/check --tree checks. Prints each failed case
 # and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_citable_versions.sh

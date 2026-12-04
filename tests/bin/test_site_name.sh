@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's "page logos match; README cites CITATION.cff's title" check
-# against throwaway trees, each with its own copy of bin/check. Prints each
+# against throwaway trees, each checked by bin/check --tree. Prints each
 # failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_site_name.sh

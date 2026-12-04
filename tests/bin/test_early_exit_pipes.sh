@@ -35,7 +35,7 @@ refused() {
     local tree="$scratch/$1" path="$2" out
     make_tree "$@"
     expect fail "$tree" "$name"
-    out="$("$tree/bin/check" "$name" 2>&1)"
+    out="$(bin/check --tree "$tree" "$name" 2>&1)"
     grep -qF -- "  $path:$(($# - 1)): " <<< "$out" || echo "$1: the failure doesn't name $path:$(($# - 1)): $out"
 }
 

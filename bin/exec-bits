@@ -12,9 +12,12 @@
 # anywhere in the clone.
 #
 #   bin/exec-bits
+#
+# bin/check's concern files, bin/check.d/*.sh, are sourced, never run by
+# path, so they are no such script.
 
 cd "$(git rev-parse --show-toplevel)" || exit 2
 scripts=(bin 'envs/*.sh' 'tests/bin/test_*.sh'
-    .githooks/commit-msg .githooks/pre-commit .githooks/pre-push)
+    .githooks/commit-msg .githooks/pre-commit .githooks/pre-push ':(exclude)bin/check.d')
 git ls-files -s -- "${scripts[@]}" | awk '$1 != "100755" { print $4 }'
 git ls-files --others --exclude-standard -- "${scripts[@]}"

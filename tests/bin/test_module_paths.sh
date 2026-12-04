@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's "no full paths to iris-view or iris-compare" check against
-# throwaway trees, each with its own copy of bin/check. Prints each failed
+# throwaway trees, each checked by bin/check --tree. Prints each failed
 # case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_module_paths.sh
@@ -69,7 +69,7 @@ site() {
     git -C "$tree" add -A
     expect "$want" "$tree" "$name"
     if [ "$want" = fail ]; then
-        out="$("$tree/bin/check" "$name" 2>&1)"
+        out="$(bin/check --tree "$tree" "$name" 2>&1)"
         grep -qF -- "$3:$n:" <<< "$out" || { echo "$2: failure doesn't name $3:$n"; echo "$out" | sed 's/^/  /'; }
     fi
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # bin/check's "Katana constants" check against throwaway trees, each with
-# its own copy of bin/check and lib/katana.sh: the copies that must stay
+# its own copy of lib/katana.sh: the copies that must stay
 # literal (an imaging form's Ruby test for the system
 # clone, the modulefile's path, the form tests' system apps_dir) agree with
 # lib/katana.sh, and no script under bin/, lib/ or module/ keeps a copy of
@@ -15,6 +15,7 @@ cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 . tests/bin/lib.sh
+. tests/bin/tables.sh
 
 name="Katana constants match lib/katana.sh"
 clone=/srv/scratch/katana_ai/iris/code

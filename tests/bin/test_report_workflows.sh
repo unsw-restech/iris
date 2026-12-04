@@ -10,7 +10,7 @@
 # bin/check name: report workflows test
 
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 

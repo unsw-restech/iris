@@ -10,7 +10,7 @@
 # bin/check name: ocpull test
 
 cd "$(dirname "$(readlink -f "$0")")/../.." || exit 1
-. tests/bin/lib.sh
+. tests/bin/tables.sh
 fake="$(mktemp -d)"
 trap 'rm -rf "$fake"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
