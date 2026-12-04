@@ -17,15 +17,14 @@
 #                       since the branch's last full pass (the merge-base
 #                       with origin/main before one), working tree and
 #                       untracked files included, as bin/check-changed
-#                       lists them: each tests/bin test naming one, the
-#                       scripts among them through shellcheck, and
-#                       actionlint, ruff and the Python tests where they
-#                       apply; it notes each changed file no test names,
+#                       lists them: each tests/bin test covering one, and
+#                       each slow check whose registration names one (see
+#                       below); it notes each changed file no test covers,
 #                       and names the tests/bin tests it ran on its last
 #                       line, or on the line before FAILED: if one failed;
 #                       when every tests/bin test covers a changed file,
-#                       as for a change to bin/check, it runs nothing and
-#                       exits 2, sending the run to a full bin/check
+#                       it runs nothing and exits 2, sending the run to a
+#                       full bin/check
 #   bin/check --again   every check, even on a tree a full run passed
 #   bin/check --tree <dir> [<text>]
 #                       run the rules over the tree, or those whose name
@@ -45,7 +44,20 @@
 # own helpers and before the tests/bin loop. This file keeps the runner
 # (selection, --changed, --again, the repeat run, the pass record),
 # shell_files, the tests/bin loop and the slow checks: shellcheck,
-# actionlint, ruff and the Python tests, each marked slow[<name>]=1.
+# actionlint, ruff and the Python tests.
+#
+# How a check declares what it reads, for --changed (bin/check-changed).
+# A slow check names the paths it reads, as globs, on its registration
+# line, a glob led by ! leaving paths out:
+#   check "<name>" --reads '<glob> <glob> !<glob>' <command>
+# or, for one that reports its own failures, as the Python tests do,
+#   if selected "<name>" --reads '<globs>'; then
+# A rule over the tree declares nothing: --changed runs every one. A
+# tests/bin test covers a concern file when its code holds the full name of
+# a rule that file registers, as expect's argument does, and any other file,
+# this one included, when its code lines name the file's whole path;
+# comments, its "# bin/check name:" line among them, cover nothing. So
+# adding a rule touches its concern file and a test holding its name.
 #
 # How --tree works, and how a rule calls a tool. The runner cds into <dir>,
 # or into this clone without --tree, before sourcing the concern files
@@ -106,14 +118,12 @@ only="${1-}" again=""
 # other check is a rule over the tree, the rendered-form tests' Ruby
 # included, about 3 seconds together, so --changed runs them all: #217's comment on a workflow page passed
 # --changed and failed the full run's citable versions check, which no
-# tests/bin test naming the page would have run. A slow check is marked
-# slow[<name>]=1 where it is run.
+# tests/bin test naming the page would have run. bin/check-changed lists
+# the slow checks from their registrations here, shellcheck among them.
 changed_mode=""
-declare -A wanted=() changed_files=() seen=() slow=()
+declare -A wanted=() changed_files=() slow=()
 if [ "$only" = --changed ]; then
     changed_mode=1
-    wanted[shellcheck]=1
-    named_checks=()
     out="$(bin/check-changed)"
     code=$?
     since="$(sed -n 's/^base\t//p' <<< "$out")"
@@ -126,14 +136,14 @@ if [ "$only" = --changed ]; then
         case "$kind" in
             file) changed_files[$value]=1 ;;
             test) wanted[$value]=1 ;;
-            check) wanted[$value]=1; named_checks+=("$value") ;;
+            check) wanted[$value]=1 ;;
             untested) echo "NOTE: no tests/bin test names $value" ;;
         esac
     done <<< "$out"
-    # A change every tests/bin test covers, as a change to bin/check is,
-    # since each test names it, takes as long as a full run and records no
-    # pass: #241's --changed ran all 61 in 5 minutes, then the full run
-    # ran them again.
+    # A change every tests/bin test covers takes as long as a full run and
+    # records no pass: #241's --changed after a change to bin/check, which
+    # every test then covered by naming it in a comment, ran all 61 in 5
+    # minutes, then the full run ran them again.
     tests=0 covered=0
     for t in tests/bin/test_*.sh; do
         [ -f "$t" ] || continue
@@ -170,7 +180,8 @@ tests_run=()
 # Whether the check named $1 is selected by the <text> argument, or with
 # --changed is a rule over the tree or a slow check bin/check-changed listed,
 # or on a repeat is a rule over the tree, or with --tree is a rule over the
-# tree the <text> argument selects.
+# tree the <text> argument selects. A slow check is marked slow[<name>]=1
+# before it is asked about.
 wants() {
     if [ -n "$changed_mode" ]; then
         [ -z "${slow[$1]-}" ] || [ -n "${wanted[$1]-}" ]
@@ -181,9 +192,11 @@ wants() {
     fi
 }
 
-# wants, counting the check in $ran if so.
+# selected <name> [--reads '<globs>']: wants, counting the check in $ran if
+# so. --reads marks a slow check and names the paths it reads, for
+# bin/check-changed, which reads them from the line; here they are not used.
 selected() {
-    seen[$1]=1
+    [ "${2-}" != --reads ] || slow[$1]=1
     wants "$1" && ran=$((ran + 1))
 }
 
@@ -194,11 +207,17 @@ failed_check() {
     failed=1
 }
 
-# Run a check; any output is its failure.
+# check <name> [--reads '<globs>'] <command>: runs a check; any output is
+# its failure. --reads, as for selected, marks a slow check.
 check() {
     local name="$1"; shift
     local out
-    selected "$name" || return 0
+    if [ "${1-}" = --reads ]; then
+        selected "$name" --reads "$2" || return 0
+        shift 2
+    else
+        selected "$name" || return 0
+    fi
     out="$("$@" 2>&1)"
     if [ -n "$out" ]; then
         failed_check "$name"
@@ -256,16 +275,15 @@ shellcheck_all() {
             sed "s|^-:|$f:|"
     done
 }
-slow[shellcheck]=1
-check "shellcheck" shellcheck_all
+# Any file, as shell_files takes a script by its shebang, but _archive/.
+check "shellcheck" --reads '* !_archive/*' shellcheck_all
 
 # The CI workflows in .github/workflows/: their syntax, expressions and
 # action inputs, and their run: scripts through the same shellcheck
 # version, at its default severity, so info findings fail here as they
 # don't in shellcheck_all. A workflow change otherwise meets its first
 # check on GitHub's runner.
-slow[actionlint]=1
-check "actionlint" uvx --quiet --from actionlint-py==1.7.12.25 --with "$shellcheck_pin" actionlint -oneline
+check "actionlint" --reads '.github/workflows/*' uvx --quiet --from actionlint-py==1.7.12.25 --with "$shellcheck_pin" actionlint -oneline
 
 # Every tests/bin/test_*.sh, each against fakes or throwaway trees, but
 # for the envrun time limit test, which runs real containers: a
@@ -294,9 +312,9 @@ for t in tests/bin/test_*.sh; do
     check "$name" env -i "${test_env[@]}" bash "$t"
 done
 
-# Mechanical Python checks only; ruff.toml holds the rule set.
-slow[ruff]=1
-check "ruff" bash -c 'uvx --quiet ruff@0.17.1 check --quiet --output-format concise .'
+# Mechanical Python checks only, _archive/ included; ruff.toml holds the
+# rule set.
+check "ruff" --reads '*.py ruff.toml' bash -c 'uvx --quiet ruff@0.17.1 check --quiet --output-format concise .'
 
 # The Python tests: lib/tests once, in the researcher tools' version
 # (IRIS_TOOLS_ENV_VERSION), then each workflow's tests/ in the version its
@@ -328,8 +346,10 @@ py_tests() {
         }
     fi
 }
-slow["synthetic-dataset test"]=1
-if selected "synthetic-dataset test"; then
+# It runs through selected, not check, as py_tests names each failure by its
+# folder and version. It reads its code and tests, the containers they run
+# in (bin/envrun, envs/) and each form's pinned version.
+if selected "synthetic-dataset test" --reads 'lib/*.py lib/tests/* lib/katana.sh workflows/*.py workflows/*/tests/* workflows/*/form.yml.erb bin/envrun envs/*'; then
     for dir in lib/tests workflows/*/tests; do
         ls "$dir"/test_*.py > /dev/null 2>&1 || continue
         if [ "$dir" = lib/tests ]; then
@@ -342,11 +362,6 @@ if selected "synthetic-dataset test"; then
         py_tests "$dir" "$version"
     done
 fi
-
-# A check bin/check-changed names that no check here has: renamed here.
-for c in "${named_checks[@]}"; do
-    [ -n "${seen[$c]-}" ] || failed_check "bin/check-changed names '$c', which bin/check has no check for"
-done
 
 if [ "$ran" = 0 ]; then
     echo "No check name contains '$only'."
