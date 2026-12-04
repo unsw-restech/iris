@@ -1,9 +1,9 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's glossary rules: page text, GLOSSARY.md's own entries, names
 # and a change's new Avoid words keep to GLOSSARY.md's terms. Sourced by
 # bin/check, whose header says how a concern file registers its rules and
-# calls a tool; check_home is bin/check's.
-# shellcheck disable=SC2154
+# calls a tool.
 
 # Page text keeps to GLOSSARY.md's terms (CODING_STANDARDS.md). Only the
 # Avoid words that have drifted onto pages are matched, since most Avoid

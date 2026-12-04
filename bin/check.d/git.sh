@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's commit and git rules, sourced by bin/check, which runs them
 # with the tree being checked as the current folder: what git's index
 # misses, the hooks a checkout runs, and what commit messages carry.
@@ -34,7 +35,6 @@ check "core.hooksPath is .githooks" hooks_path
 # history, as tests/bin/test_attribution.sh does.
 ai_attribution() {
     local pattern args=()
-    # shellcheck disable=SC2154 # check_home is bin/check's, which sources this file
     while IFS= read -r pattern; do args+=(--grep="$pattern"); done < "$check_home/.githooks/attribution-patterns"
     git log --oneline -i -E "${args[@]}" HEAD
 }

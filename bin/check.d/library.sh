@@ -1,6 +1,5 @@
 # shellcheck shell=bash
-# check_home is bin/check's, which sources this file.
-# shellcheck disable=SC2154
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's library rules: the library's test jobs, what lib/ imports,
 # the workflows' copies of its job side, their run proofs, the run
 # directory's file names and the module's commands. Sourced by bin/check,

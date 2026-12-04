@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's site concern, sourced by bin/check before every other
 # concern file: the site model and the catalogue's rules over the tree.
 # bin/check's header says how a rule is written and run.
@@ -356,7 +358,6 @@ check "placeholders left in index.html or a manifest" placeholders
 # CODEOWNERS file GitHub reads holds a /workflows/ line. hello-world is
 # onboarding, and Planned workflows have no form.
 # tests/bin/test_workflow_owner.sh runs it on fixture trees.
-# shellcheck disable=SC2154 # check_home is bin/check's: the clone whose tools rules call
 workflow_owner() {
     local f d page login name mailto email_text m_login m_name m_email
     for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do

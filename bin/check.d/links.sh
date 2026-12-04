@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's link and URL rules, sourced by bin/check, whose header says
 # how a concern file registers its rules and calls a tool.
 
@@ -19,7 +20,6 @@ check "pre-transfer repo URL" grep -rn 'github\.com/PatrickTung/iris\|https://pa
 # gitignored, whose harness worktrees hold old checkouts of this rule.
 stale_account() {
     local authors
-    # shellcheck disable=SC2154 # bin/check sets check_home
     authors=$("$check_home/bin/digest-map" entries --authors 2>/dev/null | cut -f1,2 | sed 's|^|./|; s|\t|:|; s|$|:|')
     grep -rn 'patricktung-unsw\|ares-pages' . --exclude-dir=.git --exclude-dir=.claude --exclude=AGENTS.md --exclude=links.sh --exclude=test_stale_account.sh |
         awk 'NR == FNR { if ($0 != "") exempt[$0] = 1; next }

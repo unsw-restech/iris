@@ -1,9 +1,10 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's environment rules, sourced by bin/check (its header says how
 # a concern file registers its rules): Katana's constants, the environment
 # versions in lib/katana.sh's digest map and the published Dockerfiles.
 # tests/bin/test_katana_constants.sh and tests/bin/test_env_versions.sh run
 # them on fixture trees.
-# shellcheck disable=SC2154 # check_home is set by bin/check
 
 # lib/katana.sh holds Katana's constants for every script that can source
 # bash. The copies that must stay literal agree with it: a form's Ruby
@@ -58,7 +59,8 @@ check "Katana constants match lib/katana.sh" katana_constants
 # published or not: a job stops with one line when its container file is
 # missing. A later version may add, change
 # or remove packages (ADR-0010): env_version_notes, run by the check but
-# printed to the run's output rather than as its failure, prints a NOTE for each one built fresh, from envs/build-kind.sh, which
+# printed after its output rather than as its failure, prints a NOTE for
+# each one built fresh, from envs/build-kind.sh, which
 # also tells the build whether it is a layer or fresh, and from which
 # Dockerfile.
 # tests/bin/test_env_versions.sh runs it on fixture trees.
@@ -132,17 +134,18 @@ env_version_notes() {
     done
 }
 
-# The run's own output, which env_versions_and_notes prints its notes to,
-# since check takes any output of the rule as its failure.
-exec {env_notes_out}>&1
-
-# env_versions, then its notes, printed whether it passes or fails, so they
-# run only when the check does.
+# env_versions, then its notes, kept in $env_notes rather than printed,
+# since check takes any output of the rule as its failure. They print
+# after the check's own output, pass or fail, so a failure reads first, and
+# only when the check ran, as only then are they written.
 env_versions_and_notes() {
     env_versions
-    env_version_notes >&"$env_notes_out"
+    env_version_notes > "$env_notes"
 }
+env_notes="$(mktemp)"
 check "environment versions match the digest map" env_versions_and_notes
+cat "$env_notes"
+rm -f "$env_notes"
 
 # A published version's Dockerfile is never edited (ADR-0010, #209), so the
 # repo holds the recipe of every container a cited run ran in. A version is
