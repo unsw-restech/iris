@@ -15,12 +15,13 @@ check "pre-transfer repo URL" grep -rn 'github\.com/PatrickTung/iris\|https://pa
 # lines passed are exactly those bin/digest-map entries --authors lists,
 # by file and line (#282); while the tool refuses a line, it lists none.
 # Any other mention fails, except in AGENTS.md, this file and the rule's
-# own test, which name the account to describe it.
+# own test, which name the account to describe it, and under .claude/,
+# gitignored, whose harness worktrees hold old checkouts of this rule.
 stale_account() {
     local authors
     # shellcheck disable=SC2154 # bin/check sets check_home
     authors=$("$check_home/bin/digest-map" entries --authors 2>/dev/null | cut -f1,2 | sed 's|^|./|; s|\t|:|; s|$|:|')
-    grep -rn 'patricktung-unsw\|ares-pages' . --exclude-dir=.git --exclude=AGENTS.md --exclude=links.sh --exclude=test_stale_account.sh |
+    grep -rn 'patricktung-unsw\|ares-pages' . --exclude-dir=.git --exclude-dir=.claude --exclude=AGENTS.md --exclude=links.sh --exclude=test_stale_account.sh |
         awk 'NR == FNR { if ($0 != "") exempt[$0] = 1; next }
             { split($0, f, ":"); if (!((f[1] ":" f[2] ":") in exempt)) print }' <(printf '%s\n' "$authors") - || true
 }

@@ -82,3 +82,6 @@ case_ fail pin-elsewhere bin/notes.sh "    [seg/2]=$author"
 map_case fail short-digest lib/katana.sh "ghcr.io/patricktung-unsw/iris-env@sha256:abc"
 map_case fail comment-after lib/katana.sh "$author" 's|^\(    \[seg/2\]=.*\)$|\1  # see patricktung-unsw|'
 case_ fail comment lib/katana.sh "# patricktung-unsw's container"
+# .claude/ holds the harness's worktrees, old checkouts gitignored here,
+# whose own copies of bin/check name the account; the rule skips it.
+case_ pass harness-worktree .claude/worktrees/x/bin/check "grep -rn 'patricktung-unsw' ."
