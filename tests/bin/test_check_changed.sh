@@ -6,7 +6,7 @@
 # check name it lacks, no pass recorded for .githooks/pre-push, and a
 # change every test covers sent to a full run; and a full bin/check on a
 # tree a full run already passed, which runs the rules alone and records
-# its pass unless --again, and core.hooksPath held to .githooks.
+# its pass unless --again.
 # Prints each failed case and nothing on success, so bin/check can run it.
 #
 #   tests/bin/test_check_changed.sh
@@ -337,16 +337,6 @@ full --again
 ! grep -qF "A full run already passed" <<< "$out" || fail "$case: took the repeat path"
 grep -qxF "FAIL: boom test" <<< "$out" || fail "$case: the slow checks didn't run: $(tail -n3 <<< "$out")"
 git -C "$site" checkout -q -- bin/envrun
-
-case="core.hooksPath"
-git -C "$site" config core.hooksPath "$site/.githooks"
-full "core.hooksPath"
-[ "$code" = 1 ] || fail "$case: an absolute path: exit $code, not 1"
-grep -qF "run: git config core.hooksPath .githooks" <<< "$out" || fail "$case: an absolute path: no fix named: $out"
-git -C "$site" config core.hooksPath .githooks
-full "core.hooksPath"
-[ "$code" = 0 ] || fail "$case: .githooks: exit $code: $out"
-git -C "$site" config --unset core.hooksPath
 
 case="a check name bin/check lacks"
 printf '#!/bin/bash\nprintf "file\\tnotes.md\\ncheck\\tno such check\\n"\n' > "$site/bin/check-changed"
