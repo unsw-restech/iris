@@ -1,9 +1,9 @@
 #!/bin/bash
 # bin/check's "gh calls name their repo" check against throwaway trees,
-# each with its own copy of bin/check and one script: a repo-scoped gh
-# call, shell or Python, passes only with -R or --repo on its line, and a
-# gh api call only without gh's {owner}/{repo} placeholders. Prints each
-# failed case and nothing on success, so bin/check can run it.
+# each holding one script: a repo-scoped gh call, shell or Python, passes
+# only with -R or --repo on its line, and a gh api call only without gh's
+# {owner}/{repo} placeholders. Prints each failed case and nothing on
+# success, so bin/check can run it.
 #
 #   tests/bin/test_gh_repo.sh
 #
@@ -16,13 +16,10 @@ trap 'rm -rf "$scratch"' EXIT
 
 name="gh calls name their repo"
 
-# case_ <pass|fail> <case> <file> <line>: a tree whose <file> holds <line>,
-# beside its copy of bin/check, which names gh calls and so passes only
-# because the check leaves it out.
+# case_ <pass|fail> <case> <file> <line>: a tree whose <file> holds <line>.
 case_() {
     local want="$1" tree="$scratch/$2" file="$3" line="$4"
-    mkdir -p "$tree/bin" "$(dirname "$tree/$file")"
-    cp bin/check "$tree/bin/check"
+    mkdir -p "$(dirname "$tree/$file")"
     printf '%s\n' "$line" > "$tree/$file"
     git init -q "$tree"
     git -C "$tree" add -A

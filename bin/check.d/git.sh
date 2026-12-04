@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # bin/check's commit and git rules, sourced by bin/check, which runs them
 # with the tree being checked as the current folder: what git's index
 # misses, the hooks a checkout runs, and what commit messages carry.
