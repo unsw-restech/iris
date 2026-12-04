@@ -22,14 +22,14 @@ trap 'rm -rf "$scratch"' EXIT
 # bin/check but the tests, the linters and the containers' Python tests,
 # which a scaffold changes nothing for, or which are this test.
 placeholder_checks=(
-    "page template rules"
+    "page template rules (templates/workflow-page.html)"
     "placeholders left in index.html or a manifest"
     "Run and verified workflows cite a job"
 )
 other_checks=(
-    "untracked file the checks can't see"
+    "untracked file the checks can't see (git add -N it)"
     "usage tag matches the folder"
-    "workflows' library copies match lib/"
+    "workflows' library copies match lib/ at the commit they record"
     "run directory file names come from iris.rundir"
     "Katana constants match lib/katana.sh"
     "environment versions match the digest map"
@@ -45,8 +45,8 @@ other_checks=(
     "cards sit in a lab section their page's breadcrumb links"
     "unmaintained workflows have no Run button, card, live form or manifest"
     "workflow page repeats the guide (link guide/#stage or #view)"
-    "page uses a glossary Avoid word"
-    "name uses a glossary Avoid word"
+    "page uses a glossary Avoid word (see GLOSSARY.md)"
+    "name uses a glossary Avoid word (see GLOSSARY.md)"
     "workflow owner in the manifest and on the page"
     "citable versions on workflow pages"
 )
@@ -110,7 +110,7 @@ c="$scratch/fresh"
 all fail fresh "${placeholder_checks[@]}"
 all pass fresh "${other_checks[@]}"
 fill fresh workflows/scaffold-test/index.html
-expect pass "$c" "page template rules"
+expect pass "$c" "page template rules (templates/workflow-page.html)"
 all fail fresh "placeholders left in index.html or a manifest" "Run and verified workflows cite a job"
 fill fresh index.html workflows/scaffold-test/manifest.yml
 expect pass "$c" "placeholders left in index.html or a manifest"
@@ -169,7 +169,7 @@ done
 clone planned
 new planned microct-denoising "${owner[@]}" --owner-orcid 0000-0002-1825-0097
 c="$scratch/planned"
-expect fail "$c" "page template rules"
+expect fail "$c" "page template rules (templates/workflow-page.html)"
 fill planned workflows/microct-denoising/index.html index.html workflows/microct-denoising/manifest.yml CONTRIBUTING.md
 all pass planned "${placeholder_checks[@]}" "${other_checks[@]}"
 [ "$(grep -c 'href="workflows/microct-denoising/"' "$c/index.html")" = 1 ] || echo "planned: not one card for microct-denoising"

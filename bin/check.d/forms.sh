@@ -1,9 +1,10 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's form and manifest rules: each workflow's form.yml.erb and
 # manifest.yml, as OpenComposer serves them. Sourced by bin/check, whose
 # header says how a rule is registered and calls a tool.
 # tests/bin/test_forms.sh, tests/bin/test_imaging_forms.sh and
 # tests/bin/test_manifest_description.sh run them on fixture trees.
-# shellcheck disable=SC2154 # check_home is set by bin/check
 
 usage_tags() {
     local f d

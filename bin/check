@@ -107,8 +107,7 @@ else
     cd "$check_home" || exit 1
 fi
 # The tree the rules read, the current folder, for each tool a rule calls
-# that would read its own clone (bin/digest-map, bin/libcopy,
-# bin/run-proof, bin/avoid-uses, envs/build-kind.sh).
+# that would read its own clone; the header names them.
 IRIS_TREE="$PWD"
 export IRIS_TREE
 only="${1-}" again=""
@@ -137,7 +136,7 @@ if [ "$only" = --changed ]; then
             file) changed_files[$value]=1 ;;
             test) wanted[$value]=1 ;;
             check) wanted[$value]=1 ;;
-            untested) echo "NOTE: no tests/bin test names $value" ;;
+            untested) echo "NOTE: no tests/bin test covers $value" ;;
         esac
     done <<< "$out"
     # A change every tests/bin test covers takes as long as a full run and

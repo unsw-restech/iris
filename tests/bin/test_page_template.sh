@@ -40,7 +40,7 @@ make_tree() {
 # rules <pass|fail> <name>: the check over $scratch/<name>, which the
 # caller has built and changed.
 rules() {
-    expect "$1" "$scratch/$2" "page template rules"
+    expect "$1" "$scratch/$2" "page template rules (templates/workflow-page.html)"
 }
 
 # edit <name> <file under the tree> <sed script>: make the tree, change one file.

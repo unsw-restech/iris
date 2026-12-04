@@ -217,6 +217,15 @@ note removes 'microct/2 removes xarray==2025\.6\.1.*built fresh'
 # The notes come with the check, so a run that leaves it out prints none.
 out="$(bin/check --tree "$scratch/removes" "published Dockerfiles are unchanged" 2>&1)"
 ! grep -q '^NOTE: ' <<< "$out" || { echo "removes: a NOTE without the environment versions check"; echo "$out" | sed 's/^/  /'; }
+# The notes print after the check's own output, so a failure reads first.
+make_tree note-after-fail
+add_version note-after-fail microct/2 unpublished 'numpy==2.3.0' 'scipy==1.16.0'
+add_version note-after-fail microct/4 unpublished 'numpy==2.3.0' 'scipy==1.16.0'
+expect fail "$scratch/note-after-fail" "$name"
+note note-after-fail 'microct/2 removes xarray'
+out="$(bin/check --tree "$scratch/note-after-fail" "$name" 2>&1)"
+[ "$(grep -nE '^(FAIL|NOTE): ' <<< "$out" | sed -n 1p | cut -d: -f2)" = FAIL ] ||
+    { echo "note-after-fail: a NOTE before the FAIL block"; echo "$out" | sed 's/^/  /'; }
 make_tree changes
 add_version changes microct/2 unpublished 'numpy==2.3.1' 'xarray==2025.6.1'
 expect pass "$scratch/changes" "$name"

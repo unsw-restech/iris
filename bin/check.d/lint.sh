@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154 # check_home is set by bin/check
 # bin/check's lint rules: how the repo's scripts are written and stored.
 # Sourced by bin/check, which says how a concern file registers its rules.
 
@@ -17,7 +18,6 @@ check "non-ASCII in PowerShell scripts" non_ascii_ps1
 # why and holds the list, and .githooks/pre-commit refuses a commit it
 # prints for.
 # tests/bin/test_exec_bits.sh runs both on a fixture repo.
-# shellcheck disable=SC2154 # check_home is bin/check's
 check "exec bits: scripts run by path are 100755 (git update-index --chmod=+x, after git add -N for an untracked one)" "$check_home/bin/exec-bits"
 
 # gh takes the current directory's repo unless told, so from the fork's

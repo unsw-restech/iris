@@ -33,4 +33,4 @@ site_tree "$scratch/intent-to-add"
 echo 'Each version is one SIF on Katana.' > "$scratch/intent-to-add/notes.md"
 git -C "$scratch/intent-to-add" add -N notes.md
 expect pass "$scratch/intent-to-add" "$name"
-expect fail "$scratch/intent-to-add" "name uses a glossary Avoid word"
+expect fail "$scratch/intent-to-add" "name uses a glossary Avoid word (see GLOSSARY.md)"
