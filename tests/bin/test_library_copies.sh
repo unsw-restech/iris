@@ -1,8 +1,7 @@
 #!/bin/bash
 # bin/libcopy and bin/check's library copies check against throwaway repos,
-# each with its own copy of bin/libcopy and the bin/digest-map
-# it pins through: a copy bin/libcopy
-# makes passes, and one edited by hand, missing a file, holding a file
+# which this clone's bin/libcopy reads through IRIS_TREE: a copy it makes
+# passes, and one edited by hand, missing a file, holding a file
 # that isn't the job side's, or recording a commit outside HEAD's history
 # fails, as does an imaging form with no copy, while a lib/ holding only
 # ignored files, or one deeper than a workflow's own, is no copy. The
@@ -35,7 +34,6 @@ commit() {
 make_tree() {
     local tree="$scratch/$1" f
     site_tree "$tree" seg:ct-lab:active
-    cp bin/libcopy bin/digest-map "$tree/bin/"
     mkdir -p "$tree/lib/iris"
     for f in "${job_side[@]}"; do echo "# lib/$f" > "$tree/lib/$f"; done
     echo "# shared" > "$tree/lib/iris/tracking.py"
@@ -47,7 +45,7 @@ make_tree() {
 # copied <name>: make_tree, then bin/libcopy seg, committed.
 copied() {
     make_tree "$1"
-    "$scratch/$1/bin/libcopy" seg > /dev/null || echo "$1: bin/libcopy seg failed"
+    IRIS_TREE="$scratch/$1" bin/libcopy seg > /dev/null || echo "$1: bin/libcopy seg failed"
     commit "$1" "seg's copy"
 }
 
@@ -95,7 +93,7 @@ copied behind
 echo "# newer" >> "$scratch/behind/lib/iris/record.py"
 commit behind
 expect pass "$scratch/behind" "$name"
-"$scratch/behind/bin/libcopy" seg > /dev/null
+IRIS_TREE="$scratch/behind" bin/libcopy seg > /dev/null
 commit behind
 expect pass "$scratch/behind" "$name"
 grep -q newer "$scratch/behind/workflows/seg/lib/iris/record.py" || echo "behind: copying again did not update the copy"
@@ -106,14 +104,14 @@ make_tree branch
 git -C "$scratch/branch" checkout -q -b new-workflow
 echo "page" >> "$scratch/branch/workflows/seg/index.html"
 commit branch "The workflow's page"
-"$scratch/branch/bin/libcopy" seg > /dev/null
+IRIS_TREE="$scratch/branch" bin/libcopy seg > /dev/null
 [ "$(cat "$scratch/branch/workflows/seg/lib/copied-from")" = "$(git -C "$scratch/branch" rev-parse HEAD~1)" ] ||
     echo "branch: copied-from is not the commit that last changed the job side"
 
 # It copies what the commit holds, so it refuses uncommitted job side edits.
 make_tree uncommitted
 echo "# draft" >> "$scratch/uncommitted/lib/iris/rundir.py"
-"$scratch/uncommitted/bin/libcopy" seg > /dev/null 2>&1 && echo "uncommitted: bin/libcopy copied with lib/ uncommitted"
+IRIS_TREE="$scratch/uncommitted" bin/libcopy seg > /dev/null 2>&1 && echo "uncommitted: bin/libcopy copied with lib/ uncommitted"
 [ ! -e "$scratch/uncommitted/workflows/seg/lib" ] || echo "uncommitted: bin/libcopy wrote a copy"
 
 # A recorded commit outside HEAD's history, as after a rebase or a squash
@@ -122,7 +120,7 @@ copied rewritten
 git -C "$scratch/rewritten" checkout -q -b side
 echo "# side" >> "$scratch/rewritten/lib/iris/record.py"
 commit rewritten "A side change"
-"$scratch/rewritten/bin/libcopy" seg > /dev/null
+IRIS_TREE="$scratch/rewritten" bin/libcopy seg > /dev/null
 side=$(cat "$scratch/rewritten/workflows/seg/lib/copied-from")
 git -C "$scratch/rewritten" checkout -q -
 git -C "$scratch/rewritten" show "side:lib/iris/record.py" > "$scratch/rewritten/workflows/seg/lib/iris/record.py"
@@ -147,7 +145,7 @@ expect pass "$scratch/ignored" "$name"
 
 copied untracked-copy
 mkdir -p "$scratch/untracked-copy/workflows/new"
-"$scratch/untracked-copy/bin/libcopy" new > /dev/null
+IRIS_TREE="$scratch/untracked-copy" bin/libcopy new > /dev/null
 echo "# a fix" >> "$scratch/untracked-copy/workflows/new/lib/iris/record.py"
 expect fail "$scratch/untracked-copy" "$name"
 
@@ -184,7 +182,7 @@ rewritten() {
         "ct/3=ghcr.io/unsw-restech/iris-env@sha256:$b64" || exit 1
     lab_table "$scratch/$1/lib/katana.sh" "ct-lab=$author" || exit 1
     commit "$1" "ct/2 is an author's"
-    "$scratch/$1/bin/libcopy" seg > /dev/null || echo "$1: bin/libcopy seg failed"
+    IRIS_TREE="$scratch/$1" bin/libcopy seg > /dev/null || echo "$1: bin/libcopy seg failed"
     commit "$1" "seg's copy"
     sed -i "$2" "$scratch/$1/workflows/seg/lib/katana.sh"
     commit "$1" "The copy, rewritten"
