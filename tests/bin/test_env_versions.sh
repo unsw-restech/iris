@@ -35,7 +35,6 @@ make_tree() {
     site_tree "$tree" seg:microct-lab:active
     mkdir -p "$tree/lib" "$tree/envs/microct/1"
     katana_copy "$tree/lib/katana.sh"
-    cp envs/build-kind.sh "$tree/envs/build-kind.sh"
     digest_map "$tree/lib/katana.sh" --tools microct/1 microct/1=unpublished || exit 1
     lab_table "$tree/lib/katana.sh" microct-lab=microct/1 || exit 1
     printf '%s\n' 'numpy==2.3.0' 'xarray==2025.6.1' > "$tree/envs/microct/1/requirements.lock"
@@ -189,10 +188,11 @@ expect fail "$scratch/tools-missing" "$name"
 # Dockerfile of the nearest version at or before it that has one.
 # bin/check notes a version that changes pins, naming the packages, or
 # carries its own Dockerfile, without failing it.
-# kind <tree> <version> <want>: envs/build-kind.sh's first line is <want>.
+# kind <tree> <version> <want>: this clone's envs/build-kind.sh, reading
+# <tree> as bin/check's rules have it read, prints <want> first.
 kind() {
     local got
-    got="$("$scratch/$1/envs/build-kind.sh" "$2" 2>&1 | sed -n 1p)"
+    got="$(IRIS_TREE="$scratch/$1" envs/build-kind.sh "$2" 2>&1 | sed -n 1p)"
     [ "$got" = "$3" ] || echo "$1: envs/build-kind.sh $2 printed '$got', expected $3"
 }
 # note <tree> <pattern>: bin/check's output has a NOTE line matching it.
@@ -214,6 +214,9 @@ add_version removes microct/2 unpublished 'numpy==2.3.0' 'scipy==1.16.0'
 expect pass "$scratch/removes" "$name"
 kind removes microct/2 'fresh envs/microct/1/Dockerfile'
 note removes 'microct/2 removes xarray==2025\.6\.1.*built fresh'
+# The notes come with the check, so a run that leaves it out prints none.
+out="$(bin/check --tree "$scratch/removes" "published Dockerfiles are unchanged" 2>&1)"
+! grep -q '^NOTE: ' <<< "$out" || { echo "removes: a NOTE without the environment versions check"; echo "$out" | sed 's/^/  /'; }
 make_tree changes
 add_version changes microct/2 unpublished 'numpy==2.3.1' 'xarray==2025.6.1'
 expect pass "$scratch/changes" "$name"
